@@ -2,14 +2,22 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { BellRing, Volume2 } from "lucide-react";
-import { useCitizenData } from "@/components/shared/citizen-data";
-import { alarmSoundUnlocked, startAlarm, stopAlarm, unlockAlarmSound } from "@/lib/utilities/alarm-sound";
+import { BellRing, Volume2, VolumeX } from "lucide-react";
+import {
+  ackAlert,
+  broadcastAcks,
+  needsAlarm,
+  onAcksChanged,
+  readAcks,
+  severityRank,
+  writeAcks,
+  type AlarmAcks,
+} from "@/lib/utilities/alarm-acks";
+import { alarmPlaying, alarmSoundUnlocked, startAlarm, stopAlarm, unlockAlarmSound } from "@/lib/utilities/alarm-sound";
 import { formatClock, timeAgo } from "@/lib/utilities/format";
 import { cn } from "@/lib/utils";
 import type { Alert } from "@/types/domain";
 
-const KEY = "js:alert-alarm:v1";
 const VIBRATE_MS = 1500;
 
 const TONE: Record<Alert["severity"], string> = {
@@ -20,51 +28,56 @@ const TONE: Record<Alert["severity"], string> = {
 };
 
 function canVibrate(): boolean {
+  if (!("vibrate" in navigator) || document.visibilityState !== "visible") return false;
   const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
   return activation ? activation.hasBeenActive : true;
 }
 
-/** Alert ids this device has closed. `null` until read (no alarm before that). */
-function readAcked(): Set<string> | null {
+/** Alert a lock-screen notification opened this page for (`?alert=<id>`). */
+function openedAlertId(): string | null {
   try {
-    const raw = localStorage.getItem(KEY);
-    return raw ? new Set(JSON.parse(raw) as string[]) : null;
+    return new URLSearchParams(window.location.search).get("alert");
   } catch {
-    return new Set();
-  }
-}
-
-function writeAcked(ids: Set<string>) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify([...ids].slice(-200)));
-  } catch {
-    // Storage unavailable: the alarm is closed for this visit only.
+    return null;
   }
 }
 
 /**
- * Full-screen alarm for alerts published by the control centre. It sounds a
- * loud siren (and vibrates) until the person closes it. Alerts that arrive
- * while the app is closed ring the next time it opens, if still active. On a
- * device's first visit the alerts already active are treated as seen.
+ * Full-screen alarm for alerts published by the control centre or raised by
+ * DHM river gauges. It sounds a loud looping siren (and vibrates) until the
+ * person closes it, and rings again if the same alert escalates.
+ *
+ * - Alerts that arrive while the app is closed ring the next time it opens.
+ * - If the siren is blocked or paused (phone locked, call, background tab) it
+ *   retries as soon as the page is visible again.
+ * - On a device's first visit the alerts already active are treated as seen,
+ *   except the one a push notification opened the app for.
+ *
+ * `ready` = the alert list reflects the server (don't initialise before).
  */
-export function AlertAlarm() {
-  const { alerts } = useCitizenData();
-  const [acked, setAcked] = useState<Set<string> | null>(null);
+export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: boolean }) {
+  const [acks, setAcks] = useState<AlarmAcks | null>(null);
   const [soundOn, setSoundOn] = useState(false);
   const [unlocked, setUnlocked] = useState(true);
+  const [silenced, setSilenced] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const ringingRef = useRef<{ id: string; urgent: boolean } | null>(null);
+  const ringRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    const stored = readAcked();
-    const initial = stored ?? new Set(alerts.map((a) => a.id));
-    if (!stored) writeAcked(initial);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading browser-only storage after mount
-    setAcked(initial);
-    // Only on mount: later alerts must ring, not be marked as seen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!ready || acks) return;
+    let initial = readAcks();
+    if (!initial) {
+      const opened = openedAlertId();
+      initial = {};
+      for (const a of alerts) if (a.id !== opened) initial = ackAlert(initial, a);
+      writeAcks(initial);
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reading browser-only storage once the data is ready
+    setAcks(initial);
+  }, [ready, acks, alerts]);
+
+  // Closed in another tab or by another alarm on this page.
+  useEffect(() => onAcksChanged(setAcks), []);
 
   // Sound needs a user gesture first; any tap or key press in the app unlocks
   // it (and starts a blocked siren straight away).
@@ -72,8 +85,7 @@ export function AlertAlarm() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only state after mount
     setUnlocked(alarmSoundUnlocked());
     const unlock = () => {
-      const r = ringingRef.current;
-      if (r) void startAlarm(r.urgent).then(setSoundOn);
+      if (ringRef.current) ringRef.current();
       else unlockAlarmSound();
       setTimeout(() => setUnlocked(alarmSoundUnlocked()), 300);
     };
@@ -87,33 +99,57 @@ export function AlertAlarm() {
     };
   }, []);
 
-  const pending = acked ? alerts.filter((a) => !acked.has(a.id)) : [];
+  const pending = acks ? alerts.filter((a) => needsAlarm(a, acks)) : [];
+  // Most severe first, then newest.
+  pending.sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || Date.parse(b.created_at) - Date.parse(a.created_at));
   const current = pending[0] ?? null;
-  const currentId = current?.id;
+  const ringKey = current ? `${current.id}:${current.severity}` : null;
   const urgent = current?.severity === "danger" || current?.severity === "high";
+  const escalated = Boolean(current && acks && acks[current.id] !== undefined);
+  const title = current ? `${current.severity.toUpperCase()} ALERT — ${current.title}` : "";
+  const body = current?.description ?? "";
 
-  // Siren loops until closed; vibration repeats alongside it.
+  // Siren loops until closed; vibration repeats alongside it. Whenever the
+  // page comes back (unlocked phone, focused tab) a stopped siren restarts.
   useEffect(() => {
-    if (!currentId) return;
-    ringingRef.current = { id: currentId, urgent };
-    void startAlarm(urgent).then(setSoundOn);
-    const buzz = () => {
-      // Browsers only allow vibration after the person has tapped the page.
-      if ("vibrate" in navigator && canVibrate()) navigator.vibrate?.([400, 150, 400]);
+    if (!ringKey) return;
+    let alive = true;
+    const ring = () => {
+      if (!alive || silenced === ringKey) return;
+      void startAlarm(urgent, { title, body, onSilenced: () => alive && setSilenced(ringKey) }).then(
+        (on) => alive && setSoundOn(on),
+      );
     };
-    buzz();
-    const t = setInterval(buzz, VIBRATE_MS);
+    ringRef.current = ring;
+    ring();
+    const tick = () => {
+      // Browsers only allow vibration after the person has tapped the page.
+      if (canVibrate()) navigator.vibrate?.([400, 150, 400]);
+      setSoundOn(alarmPlaying());
+    };
+    tick();
+    const t = setInterval(tick, VIBRATE_MS);
+    const resume = () => {
+      if (document.visibilityState === "visible") ring();
+    };
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("pageshow", resume);
     closeRef.current?.focus();
     return () => {
-      ringingRef.current = null;
+      alive = false;
+      ringRef.current = null;
       clearInterval(t);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("pageshow", resume);
       stopAlarm();
-      if ("vibrate" in navigator && canVibrate()) navigator.vibrate?.(0);
+      if ("vibrate" in navigator) navigator.vibrate?.(0);
     };
-  }, [currentId, urgent]);
+  }, [ringKey, urgent, title, body, silenced]);
 
   if (!current) {
-    if (unlocked || !acked) return null;
+    if (unlocked || !acks) return null;
     return (
       <button
         type="button"
@@ -127,10 +163,12 @@ export function AlertAlarm() {
   }
 
   function close() {
-    if (!acked || !current) return;
-    const next = new Set(acked).add(current.id);
-    writeAcked(next);
-    setAcked(next);
+    if (!acks || !current) return;
+    // Only the alert on screen: any other pending alert rings next.
+    const next = ackAlert(acks, current);
+    broadcastAcks(next);
+    setAcks(next);
+    setSilenced(null);
   }
 
   const area = [current.municipality, current.district, current.river_basin].filter(Boolean).join(" · ");
@@ -143,11 +181,13 @@ export function AlertAlarm() {
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4"
       data-testid="alert-alarm"
     >
-      <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-card shadow-2xl">
+      <div className="max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl bg-card shadow-2xl">
         <div className={cn("flex items-center gap-3 px-5 py-4 text-white", TONE[current.severity])}>
           <BellRing className="size-8 shrink-0 animate-bounce" aria-hidden />
           <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-widest">{current.severity} alert</p>
+            <p className="text-xs font-bold uppercase tracking-widest">
+              {escalated ? `Raised to ${current.severity}` : `${current.severity} alert`}
+            </p>
             <h2 id="alert-alarm-title" className="text-lg font-extrabold leading-tight">
               {current.title}
             </h2>
@@ -161,11 +201,16 @@ export function AlertAlarm() {
             {area && `${area} · `}
             {current.source} · {formatClock(current.created_at)} NPT ({timeAgo(current.created_at)})
           </p>
-          {!soundOn && (
-            <p className="flex items-center gap-1.5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-              <Volume2 className="size-4 shrink-0" aria-hidden /> Tap anywhere to sound the siren. Turn your volume up.
-            </p>
-          )}
+          {!soundOn &&
+            (silenced === ringKey ? (
+              <p className="flex items-center gap-1.5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+                <VolumeX className="size-4 shrink-0" aria-hidden /> Siren silenced. Read the alert and close it below.
+              </p>
+            ) : (
+              <p className="flex items-center gap-1.5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+                <Volume2 className="size-4 shrink-0" aria-hidden /> Tap anywhere to sound the siren. Turn your volume up.
+              </p>
+            ))}
           <button
             ref={closeRef}
             type="button"

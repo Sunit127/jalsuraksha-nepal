@@ -10,7 +10,7 @@
  *    map areas still render offline.
  * Supabase API/realtime and all POST requests are never cached.
  */
-const VERSION = "js-v3";
+const VERSION = "js-v4";
 const SHELL = `${VERSION}-shell`;
 const STATIC = `${VERSION}-static`;
 const DATA = `${VERSION}-data`;
@@ -140,10 +140,52 @@ self.addEventListener("fetch", (event) => {
 
 /*
  * Lock-screen flood alerts (Web Push). The server sends
- * { title, body, tag, url, urgent } — see lib/services/push.ts. The
- * notification stays until dismissed, uses the device's notification sound
- * and a long vibration; opening it shows the in-app siren.
+ * { title, body, tag, url, urgent, alertId } — see lib/services/push.ts.
+ *
+ *  - The notification stays until dismissed and uses the device's
+ *    notification sound and a long vibration.
+ *  - Urgent (high/danger) alerts ring again every few seconds, like an
+ *    alarm, until the person opens or dismisses it, or the app is on screen.
+ *  - Open pages (e.g. a background tab, or the app left open when the phone
+ *    was locked) are told straight away so their in-app siren starts even if
+ *    their live connection was asleep.
+ *  - Opening it shows the in-app siren for that alert.
  */
+const PUSHED_ALERT_MESSAGE = "js:flood-alert"; // keep in sync with lib/utilities/push-alerts.ts
+const REPEAT_GAP_MS = 8000;
+const URGENT_REPEATS = 3;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function windows() {
+  return self.clients.matchAll({ type: "window", includeUncontrolled: true });
+}
+
+async function appOnScreen() {
+  return (await windows()).some((w) => w.visibilityState === "visible");
+}
+
+async function stillShowing(tag) {
+  try {
+    return (await self.registration.getNotifications({ tag })).length > 0;
+  } catch {
+    return true;
+  }
+}
+
+async function ring(title, options, repeats) {
+  await self.registration.showNotification(title, options);
+  for (let i = 0; i < repeats; i++) {
+    await sleep(REPEAT_GAP_MS);
+    if ((await appOnScreen()) || !(await stillShowing(options.tag))) return;
+    await self.registration.showNotification(title, { ...options, renotify: true, timestamp: Date.now() });
+  }
+}
+
+async function wakePages(alertId) {
+  for (const w of await windows()) w.postMessage({ type: PUSHED_ALERT_MESSAGE, alertId: alertId || null });
+}
+
 self.addEventListener("push", (event) => {
   let data = {};
   try {
@@ -152,20 +194,25 @@ self.addEventListener("push", (event) => {
     data = { body: event.data ? event.data.text() : "" };
   }
   const title = data.title || "JalSuraksha flood alert";
+  const options = {
+    body: data.body || "Open JalSuraksha for details.",
+    tag: data.tag || "jalsuraksha-alert",
+    renotify: true,
+    requireInteraction: true,
+    silent: false,
+    timestamp: Date.now(),
+    vibrate: data.urgent
+      ? [800, 200, 800, 200, 800, 200, 800, 200, 800]
+      : [500, 200, 500, 200, 500],
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    data: { url: data.url || "/citizen/alerts" },
+  };
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body: data.body || "Open JalSuraksha for details.",
-      tag: data.tag || "jalsuraksha-alert",
-      renotify: true,
-      requireInteraction: true,
-      silent: false,
-      vibrate: data.urgent
-        ? [800, 200, 800, 200, 800, 200, 800, 200, 800]
-        : [500, 200, 500, 200, 500],
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      data: { url: data.url || "/citizen/alerts" },
-    }),
+    Promise.allSettled([
+      wakePages(data.alertId),
+      ring(title, options, data.urgent ? URGENT_REPEATS : 0),
+    ]),
   );
 });
 
@@ -173,10 +220,35 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = new URL((event.notification.data && event.notification.data.url) || "/citizen/alerts", self.location.origin).href;
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
-      const open = windows.find((w) => new URL(w.url).origin === self.location.origin);
-      if (open) return open.focus().then((w) => (w && "navigate" in w ? w.navigate(url) : w));
+    windows().then((open) => {
+      const win = open.find((w) => new URL(w.url).origin === self.location.origin);
+      if (win) return win.focus().then((w) => (w && "navigate" in w ? w.navigate(url) : w));
       return self.clients.openWindow(url);
     }),
+  );
+});
+
+/*
+ * Browsers occasionally expire or rotate a push subscription. Without this,
+ * the server keeps the old endpoint, gets 410 Gone, deletes it, and the
+ * phone silently stops receiving lock-screen alerts.
+ */
+self.addEventListener("pushsubscriptionchange", (event) => {
+  const post = (method, body) =>
+    fetch("/api/push/subscribe", {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+    });
+  event.waitUntil(
+    (async () => {
+      const old = event.oldSubscription;
+      let sub = event.newSubscription || (await self.registration.pushManager.getSubscription());
+      const key = old && old.options && old.options.applicationServerKey;
+      if (!sub && key) sub = await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      if (sub) await post("POST", sub.toJSON());
+      if (old && (!sub || old.endpoint !== sub.endpoint)) await post("DELETE", { endpoint: old.endpoint });
+    })().catch(() => undefined),
   );
 });

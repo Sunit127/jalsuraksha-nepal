@@ -7,13 +7,15 @@
  * tab, and is driven into soft clipping for maximum loudness.
  *
  * Browsers only allow sound after the person has tapped the page, so
- * unlockAlarmSound() must run inside a tap/key handler.
+ * unlockAlarmSound() must run inside a tap/key handler. Once unlocked, the
+ * siren can start on its own later, including in a background tab and (on
+ * Android) with the screen locked.
  */
 const RATE = 22_050;
 const LOOP_S = 1.5;
 
 type Kind = "urgent" | "normal";
-const players: Partial<Record<Kind, HTMLAudioElement>> = {};
+let audio: HTMLAudioElement | null = null;
 let ringing: Kind | null = null;
 let unlocked = false;
 
@@ -71,17 +73,28 @@ function wavUrl(samples: Float32Array): string {
   return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
 }
 
-function player(kind: Kind): HTMLAudioElement | null {
+const sources: Partial<Record<Kind | "silent", string>> = {};
+
+function source(kind: Kind | "silent"): string {
+  // 0.25 s of silence: used to unlock playback without an audible blip
+  // (iOS ignores `muted` and `volume` on media elements).
+  return (sources[kind] ??= wavUrl(kind === "silent" ? new Float32Array(Math.round(RATE / 4)) : synth(kind)));
+}
+
+/**
+ * One shared <audio> element. iOS unlocks each media element separately, so
+ * the element unlocked by a tap is the one that must later play the siren;
+ * switching its source keeps that permission.
+ */
+function element(): HTMLAudioElement | null {
   if (typeof window === "undefined" || typeof Audio === "undefined") return null;
-  let p = players[kind];
-  if (!p) {
-    p = new Audio(wavUrl(synth(kind)));
-    p.loop = true;
-    p.preload = "auto";
-    p.volume = 1;
-    players[kind] = p;
+  if (!audio) {
+    audio = new Audio();
+    audio.preload = "auto";
+    audio.setAttribute("playsinline", "");
+    audio.setAttribute("x-webkit-airplay", "deny");
   }
-  return p;
+  return audio;
 }
 
 /** Media session, so iOS treats the siren as playback (ignores silent switch). */
@@ -94,53 +107,111 @@ function preferPlayback() {
   }
 }
 
+export type AlarmInfo = {
+  title: string;
+  body?: string;
+  /** The person silenced the siren from the lock screen / notification shade. */
+  onSilenced?: () => void;
+};
+
 /**
- * Call inside a tap/key handler. Briefly plays both sirens muted so the
- * browser allows them to start later without a tap.
+ * Shows the alert on the lock screen's media controls (Android, iOS, desktop)
+ * while the siren plays, with a pause button that silences it.
+ */
+function showOnLockScreen(info: AlarmInfo | undefined) {
+  const ms = typeof navigator !== "undefined" ? navigator.mediaSession : undefined;
+  if (!ms) return;
+  try {
+    if (info && typeof MediaMetadata !== "undefined") {
+      ms.metadata = new MediaMetadata({
+        title: info.title,
+        artist: "JalSuraksha flood alert",
+        album: info.body?.slice(0, 120) ?? "",
+        artwork: [
+          { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+        ],
+      });
+    }
+    const silence = () => {
+      const cb = info?.onSilenced;
+      stopAlarm();
+      cb?.();
+    };
+    ms.setActionHandler("pause", silence);
+    ms.setActionHandler("stop", silence);
+    ms.playbackState = "playing";
+  } catch {
+    // Media Session is best-effort.
+  }
+}
+
+function clearLockScreen() {
+  const ms = typeof navigator !== "undefined" ? navigator.mediaSession : undefined;
+  if (!ms) return;
+  try {
+    ms.metadata = null;
+    ms.setActionHandler("pause", null);
+    ms.setActionHandler("stop", null);
+    ms.playbackState = "none";
+  } catch {
+    // Best-effort.
+  }
+}
+
+/**
+ * Call inside a tap/key handler. Plays a moment of silence so the browser
+ * lets the siren start later (e.g. when an alert arrives) without a tap.
  */
 export function unlockAlarmSound() {
-  if (unlocked) return;
+  if (unlocked || ringing) return;
+  const a = element();
+  if (!a) return;
   preferPlayback();
-  for (const kind of ["urgent", "normal"] as const) {
-    const p = player(kind);
-    if (!p || ringing === kind) continue;
-    p.muted = true;
-    p.play()
-      .then(() => {
-        if (ringing !== kind) {
-          p.pause();
-          p.currentTime = 0;
-        }
-        p.muted = false;
-        unlocked = true;
-      })
-      .catch(() => {
-        p.muted = false;
-      });
-  }
+  a.loop = false;
+  a.src = source("silent");
+  a.play()
+    .then(() => {
+      unlocked = true;
+      if (!ringing) a.pause();
+    })
+    .catch(() => {
+      // Blocked (not a real gesture) or replaced by the siren: try next tap.
+    });
 }
 
 export function alarmSoundUnlocked(): boolean {
   return unlocked;
 }
 
-/** Starts the looping siren. Resolves false when the browser blocked it. */
-export function startAlarm(urgent: boolean): Promise<boolean> {
+/** True while the siren is actually audible (not blocked or paused by the system). */
+export function alarmPlaying(): boolean {
+  return ringing !== null && audio !== null && !audio.paused;
+}
+
+/**
+ * Starts (or resumes) the looping siren. Safe to call repeatedly: it is a
+ * no-op while already playing. Resolves false when the browser blocked it.
+ */
+export function startAlarm(urgent: boolean, info?: AlarmInfo): Promise<boolean> {
   const kind: Kind = urgent ? "urgent" : "normal";
-  const other = players[urgent ? "normal" : "urgent"];
-  if (other) other.pause();
-  const p = player(kind);
-  if (!p) return Promise.resolve(false);
+  const a = element();
+  if (!a) return Promise.resolve(false);
   preferPlayback();
+  const url = source(kind);
+  if (ringing === kind && a.src === url && !a.paused) return Promise.resolve(true);
   ringing = kind;
-  p.muted = false;
-  p.volume = 1;
-  if (!p.paused) return Promise.resolve(true);
-  p.currentTime = 0;
-  return p.play().then(
+  if (a.src !== url) a.src = url;
+  a.loop = true;
+  a.muted = false;
+  a.volume = 1;
+  showOnLockScreen(info);
+  return a.play().then(
     () => {
       unlocked = true;
-      return true;
+      // Stopped while play() was pending.
+      if (ringing !== kind) a.pause();
+      return ringing === kind;
     },
     () => false,
   );
@@ -148,8 +219,14 @@ export function startAlarm(urgent: boolean): Promise<boolean> {
 
 export function stopAlarm() {
   ringing = null;
-  for (const p of Object.values(players)) {
-    p.pause();
-    p.currentTime = 0;
+  if (audio) {
+    audio.pause();
+    audio.loop = false;
+    try {
+      audio.currentTime = 0;
+    } catch {
+      // Not seekable yet.
+    }
   }
+  clearLockScreen();
 }

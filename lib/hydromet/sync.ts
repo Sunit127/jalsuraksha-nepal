@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inPilotBbox } from "@/lib/geo/pilot-area";
 import { FORECAST_MAX_AGE_MS, fetchRainForecast, type RainForecast } from "@/lib/hydromet/forecast";
-import { sendAlertPush } from "@/lib/services/push";
+import { isEscalation, sendAlertPush } from "@/lib/services/push";
 import { DATA_USER_AGENT } from "@/lib/services/reference-data";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Database, Json } from "@/types/database.types";
@@ -246,7 +246,14 @@ async function applyGaugeAlerts(admin: Admin, stations: HydrometStation[], now: 
       is_active: true,
     };
     if (existing) {
-      await admin.from("alerts").update(fields).eq("id", existing.id);
+      const { error } = await admin.from("alerts").update(fields).eq("id", existing.id);
+      // WARNING → DANGER on the same alert: phones that already closed the
+      // warning ring again (the alarm tracks severity), and locked phones
+      // need a fresh push.
+      if (!error && isEscalation(existing.severity, fields.severity)) {
+        raised += 1;
+        await sendAlertPush({ id: existing.id, ...fields });
+      }
     } else {
       const { data: alert, error } = await admin.from("alerts").insert({ ...fields, station_id: s.id }).select().single();
       if (!error && alert) {

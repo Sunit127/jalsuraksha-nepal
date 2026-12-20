@@ -44,6 +44,8 @@ export function showDesktopAlert(opts: {
   tag: string;
   urgent?: boolean;
   onOpen?: () => void;
+  /** Page the notification opens when shown by the service worker (defaults to this page). */
+  url?: string;
 }): boolean {
   if (readDesktopPermission() !== "granted" || document.visibilityState === "visible") return false;
   try {
@@ -55,7 +57,22 @@ export function showDesktopAlert(opts: {
     };
     return true;
   } catch {
-    // Some browsers (e.g. Android Chrome) only allow notifications from a service worker.
-    return false;
+    // Android Chrome (and installed apps) only allow notifications from a
+    // service worker; its notificationclick handler opens `url`.
+    if (!("serviceWorker" in navigator)) return false;
+    void navigator.serviceWorker
+      .getRegistration("/")
+      .then((reg) =>
+        reg?.showNotification(opts.title, {
+          body: opts.body,
+          tag: opts.tag,
+          requireInteraction: Boolean(opts.urgent),
+          icon: "/icons/icon-192.png",
+          badge: "/icons/icon-192.png",
+          data: { url: opts.url ?? window.location.pathname + window.location.search },
+        }),
+      )
+      .catch(() => undefined);
+    return true;
   }
 }

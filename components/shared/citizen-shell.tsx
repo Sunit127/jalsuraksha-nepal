@@ -45,7 +45,7 @@ function OfflineBanner() {
 
 export function CitizenShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { session, online, realtime, dataMode } = useCitizenData();
+  const { session, online, realtime, dataMode, alerts } = useCitizenData();
   const signedIn = session.userId && !session.isAnonymous;
   const fullBleed = pathname === "/citizen/map" || pathname === "/citizen/route";
 
@@ -92,7 +92,7 @@ export function CitizenShell({ children }: { children: React.ReactNode }) {
 
         <main className={cn("flex-1", fullBleed ? "" : "px-4 pt-4 pb-28")}>{children}</main>
 
-        <AlertAlarm />
+        <AlertAlarm alerts={alerts} />
 
         <nav
           aria-label="Main"

@@ -11,7 +11,16 @@ export type AlertPushPayload = {
   tag: string;
   url: string;
   urgent: boolean;
+  /** Lets open pages fetch the alert straight away and ring their siren. */
+  alertId: string;
 };
+
+const SEVERITY_RANK: Record<Alert["severity"], number> = { info: 0, watch: 1, high: 2, danger: 3 };
+
+/** True when an existing alert's update makes it more severe (e.g. WARNING → DANGER). */
+export function isEscalation(before: Alert["severity"], after: Alert["severity"]): boolean {
+  return SEVERITY_RANK[after] > SEVERITY_RANK[before];
+}
 
 const MAX_TTL_S = 24 * 3600;
 const BATCH = 25;
@@ -36,8 +45,10 @@ export function alertPushPayload(alert: PushableAlert): AlertPushPayload {
     body,
     // Same tag as the in-page notification, so the two replace each other.
     tag: `alert:${alert.id}`,
-    url: "/citizen/alerts",
+    // ?alert= makes the in-app siren ring for it even on a first visit.
+    url: `/citizen/alerts?alert=${encodeURIComponent(alert.id)}`,
     urgent: alert.severity === "danger" || alert.severity === "high",
+    alertId: alert.id,
   };
 }
 

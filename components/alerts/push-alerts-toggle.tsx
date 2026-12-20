@@ -23,11 +23,12 @@ export function PushAlertsToggle({ variant, className }: { variant: "card" | "in
 
   useEffect(() => {
     let alive = true;
-    void readPushState().then((s) => {
-      if (!alive) return;
-      setState(s);
-      if (s === "on") void refreshPushSubscription();
-    });
+    // Wait for the page-load refresh (it may silently restore alerts).
+    void refreshPushSubscription()
+      .then(readPushState)
+      .then((s) => {
+        if (alive) setState(s);
+      });
     return () => {
       alive = false;
     };
