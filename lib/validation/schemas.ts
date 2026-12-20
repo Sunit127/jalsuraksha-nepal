@@ -144,6 +144,11 @@ export const sosLocationUpdateSchema = sosTrackQuerySchema.extend({
   latitude: latitudeSchema,
   longitude: longitudeSchema,
   accuracyM: z.number().finite().min(0).optional(),
+  /** When the fix was taken (sent later after being offline). At most 24 h old. */
+  recordedAt: z.iso
+    .datetime({ offset: true })
+    .refine((v) => Date.now() - Date.parse(v) <= 24 * 3600_000, "Position is too old.")
+    .optional(),
 });
 
 // ---------------------------------------------------------------------------

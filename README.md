@@ -90,6 +90,8 @@ through Supabase Realtime.
 - Risk status for your location (or the highest-risk area), with a transparent score breakdown
 - Alerts with severity labels and an explicit source ("JalSuraksha Hackathon Demo" for simulated alerts)
 - **Flood alert alarm**: a full-screen alert with a loud looping siren and vibration that rings until it is closed. It rings again if the same alert escalates (e.g. a river gauge goes from WARNING to DANGER). It also rings on the landing page, the sign-in page and the rescue console, and restarts when the phone is unlocked. While it plays, the alert shows on the lock screen's media controls
+- **No confirmation where the browser allows sound**: the app checks silently whether it may play sound (installed apps on Android usually can). If the siren is blocked, a system notification with the phone's alert sound is shown instead
+- **Offline GPS tracking during an SOS**: GPS needs no internet, so the phone keeps recording its position without signal. The latest position is sent with its real time as soon as a connection returns. On Android Chrome, Background Sync does this even after the tab is closed. The screen is kept on while location is shared
 - **Lock-screen alerts (Web Push)**: urgent alerts re-ring the notification every 8 s (up to 4 times) until opened or dismissed. They also wake a page left open so its siren starts. Lost or rotated subscriptions are restored automatically
 - River level against warning/danger thresholds, plus 24 h rainfall
 - Live Leaflet/OpenStreetMap map: risk areas, shelters, hospitals, hazards, legend and layer toggles, marker popups with *Confirm* and *Avoid route* actions
@@ -401,6 +403,7 @@ as you go (steps 1–3 are just screens to show).
 - Locations are approximate. Shelter and team names are illustrative and phone numbers are fake.
 - Real SMS login codes need Twilio credentials (`TWILIO_*`); without them, development prints codes to the dev terminal and production refuses honestly. Test numbers always work.
 - No telecom SMS fallback gateway is connected; only the parser and endpoint exist.
+- Browsers stop GPS for web pages once the phone is locked or the app is closed, so the app keeps the screen on during an SOS; continuous tracking with the phone locked needs a native app.
 - Web pages cannot play their own siren from a fully closed app. With the app closed, a locked phone uses the device's notification sound, repeated for urgent alerts. iPhones need the app added to the Home Screen (iOS 16.4+) for lock-screen alerts. The in-app siren needs one tap per visit before browsers allow sound.
 - The SOS priority score orders the queue. It never decides who deserves rescue, and operators review every request.
 

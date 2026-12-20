@@ -163,21 +163,32 @@ function clearLockScreen() {
  * Call inside a tap/key handler. Plays a moment of silence so the browser
  * lets the siren start later (e.g. when an alert arrives) without a tap.
  */
-export function unlockAlarmSound() {
-  if (unlocked || ringing) return;
+export function unlockAlarmSound(): Promise<boolean> {
+  if (unlocked) return Promise.resolve(true);
+  if (ringing) return Promise.resolve(false);
   const a = element();
-  if (!a) return;
+  if (!a) return Promise.resolve(false);
   preferPlayback();
   a.loop = false;
   a.src = source("silent");
-  a.play()
-    .then(() => {
+  return a.play().then(
+    () => {
       unlocked = true;
       if (!ringing) a.pause();
-    })
-    .catch(() => {
-      // Blocked (not a real gesture) or replaced by the siren: try next tap.
-    });
+      return true;
+    },
+    // Blocked (no gesture yet) or replaced by the siren: try on the next tap.
+    () => false,
+  );
+}
+
+/**
+ * Checks without a tap whether this browser already allows sound (installed
+ * apps on Android, sites the person often plays media on, desktop browsers
+ * with autoplay allowed). If so the siren needs no confirmation at all.
+ */
+export function probeAlarmSound(): Promise<boolean> {
+  return unlockAlarmSound();
 }
 
 export function alarmSoundUnlocked(): boolean {

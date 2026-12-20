@@ -252,3 +252,35 @@ self.addEventListener("pushsubscriptionchange", (event) => {
     })().catch(() => undefined),
   );
 });
+
+/*
+ * Offline SOS location (see lib/utilities/offline-location.ts). The page
+ * stores the latest GPS fix it could not send; when the phone gets any
+ * connection back, Background Sync (Android Chrome) delivers it — even if
+ * the tab was closed. A failed attempt throws so the browser retries later.
+ */
+const PENDING_CACHE = `${VERSION}-pending`;
+const PENDING_URL = "/__pending/sos-location";
+const LOCATION_SYNC_TAG = "js-sos-location";
+
+async function deliverPendingLocation() {
+  const cache = await caches.open(PENDING_CACHE);
+  const stored = await cache.match(PENDING_URL);
+  if (!stored) return;
+  const body = await stored.text();
+  const res = await fetch("/api/sos/location", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+    credentials: "same-origin",
+  });
+  // 404 = SOS gone, 400 = fix too old: nothing left to deliver.
+  if (!res.ok && res.status !== 404 && res.status !== 400) throw new Error(`location sync failed: ${res.status}`);
+  // Only delete it if the page did not store a newer fix meanwhile.
+  const now = await cache.match(PENDING_URL);
+  if (now && (await now.text()) === body) await cache.delete(PENDING_URL);
+}
+
+self.addEventListener("sync", (event) => {
+  if (event.tag === LOCATION_SYNC_TAG) event.waitUntil(deliverPendingLocation());
+});

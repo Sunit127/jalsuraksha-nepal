@@ -13,7 +13,14 @@ import {
   writeAcks,
   type AlarmAcks,
 } from "@/lib/utilities/alarm-acks";
-import { alarmPlaying, alarmSoundUnlocked, startAlarm, stopAlarm, unlockAlarmSound } from "@/lib/utilities/alarm-sound";
+import {
+  alarmPlaying,
+  alarmSoundUnlocked,
+  probeAlarmSound,
+  startAlarm,
+  stopAlarm,
+  unlockAlarmSound,
+} from "@/lib/utilities/alarm-sound";
 import { formatClock, timeAgo } from "@/lib/utilities/format";
 import { cn } from "@/lib/utils";
 import type { Alert } from "@/types/domain";
@@ -31,6 +38,34 @@ function canVibrate(): boolean {
   if (!("vibrate" in navigator) || document.visibilityState !== "visible") return false;
   const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation;
   return activation ? activation.hasBeenActive : true;
+}
+
+/**
+ * The browser blocked the siren (no tap yet on this visit). If notifications
+ * are allowed, show a system notification instead: it makes the phone's alert
+ * sound and vibrate with no tap needed. Same tag as the push, so the two
+ * replace each other instead of stacking.
+ */
+function notifyInstead(alert: Alert) {
+  if (!("Notification" in window) || Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
+  void navigator.serviceWorker
+    .getRegistration("/")
+    .then((reg) =>
+      reg?.showNotification(`${alert.severity.toUpperCase()} FLOOD ALERT — ${alert.title}`, {
+        body: alert.description.length > 180 ? `${alert.description.slice(0, 180)}…` : alert.description,
+        tag: `alert:${alert.id}`,
+        requireInteraction: true,
+        silent: false,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        data: { url: `/citizen/alerts?alert=${alert.id}` },
+      } as NotificationOptions),
+    )
+    .catch(() => undefined);
+}
+
+function notificationsAllowed(): boolean {
+  return typeof Notification !== "undefined" && Notification.permission === "granted";
 }
 
 /** Alert a lock-screen notification opened this page for (`?alert=<id>`). */
@@ -62,6 +97,7 @@ export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: 
   const [silenced, setSilenced] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const ringRef = useRef<(() => void) | null>(null);
+  const currentRef = useRef<Alert | null>(null);
 
   useEffect(() => {
     if (!ready || acks) return;
@@ -82,12 +118,12 @@ export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: 
   // Sound needs a user gesture first; any tap or key press in the app unlocks
   // it (and starts a blocked siren straight away).
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only state after mount
-    setUnlocked(alarmSoundUnlocked());
+    // No tap needed where the browser already allows sound.
+    void probeAlarmSound().then((ok) => setUnlocked(ok || alarmSoundUnlocked() || notificationsAllowed()));
     const unlock = () => {
       if (ringRef.current) ringRef.current();
       else unlockAlarmSound();
-      setTimeout(() => setUnlocked(alarmSoundUnlocked()), 300);
+      setTimeout(() => setUnlocked(alarmSoundUnlocked() || notificationsAllowed()), 300);
     };
     window.addEventListener("pointerdown", unlock);
     window.addEventListener("keydown", unlock);
@@ -108,17 +144,26 @@ export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: 
   const escalated = Boolean(current && acks && acks[current.id] !== undefined);
   const title = current ? `${current.severity.toUpperCase()} ALERT — ${current.title}` : "";
   const body = current?.description ?? "";
+  useEffect(() => {
+    currentRef.current = current;
+  });
 
   // Siren loops until closed; vibration repeats alongside it. Whenever the
   // page comes back (unlocked phone, focused tab) a stopped siren restarts.
   useEffect(() => {
     if (!ringKey) return;
     let alive = true;
+    let notified = false;
     const ring = () => {
       if (!alive || silenced === ringKey) return;
-      void startAlarm(urgent, { title, body, onSilenced: () => alive && setSilenced(ringKey) }).then(
-        (on) => alive && setSoundOn(on),
-      );
+      void startAlarm(urgent, { title, body, onSilenced: () => alive && setSilenced(ringKey) }).then((on) => {
+        if (!alive) return;
+        setSoundOn(on);
+        if (!on && !notified && currentRef.current) {
+          notified = true;
+          notifyInstead(currentRef.current);
+        }
+      });
     };
     ringRef.current = ring;
     ring();
