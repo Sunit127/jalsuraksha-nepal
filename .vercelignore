@@ -5,3 +5,5 @@
 /supabase/.temp
 /docs/screenshots
 .env*
+/android
+/native

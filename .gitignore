@@ -54,3 +54,6 @@ supabase/.branches
 # AI assistant skills installed locally by the Vercel Supabase integration
 /.agents/
 /skills-lock.json
+
+# Firebase config for the Android app (provided to CI as a secret)
+android/app/google-services.json

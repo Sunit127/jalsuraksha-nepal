@@ -1,0 +1,90 @@
+name: Android app
+
+# Builds the JalSuraksha Android app (Capacitor wrapper around the website)
+# and uploads the APK as a workflow artifact.
+#
+# Optional repository secret GOOGLE_SERVICES_JSON: the Firebase
+# google-services.json for package np.jalsuraksha.app. With it the app gets
+# native push (siren on the lock screen); without it the app still builds
+# and works, using the in-app siren and background location only.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "native/**"
+      - "capacitor.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/generate-android-assets.mjs"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+      - "native/**"
+      - "capacitor.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/generate-android-assets.mjs"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "Site the app loads (default: production)"
+        required: false
+        default: "https://jalsuraksha-nepal.vercel.app"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CAP_SERVER_URL: ${{ inputs.server_url || 'https://jalsuraksha-nepal.vercel.app' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - run: npm ci
+
+      - name: Firebase config (optional)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+            echo "FCM_ENABLED=1" >> "$GITHUB_ENV"
+            echo "Native push enabled"
+          else
+            echo "::notice::GOOGLE_SERVICES_JSON is not set: building without native push"
+          fi
+
+      - name: Sync web config and plugins
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jalsuraksha-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

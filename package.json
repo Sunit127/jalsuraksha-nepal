@@ -23,9 +23,16 @@
     "routing:download": "mkdir -p routing/custom_files && curl -fL -A \"Mozilla/5.0 JalSuraksha\" -o routing/custom_files/nepal-latest.osm.pbf https://download.geofabrik.de/asia/nepal-latest.osm.pbf",
     "routing:up": "docker compose -f docker-compose.routing.yml up -d",
     "routing:down": "docker compose -f docker-compose.routing.yml down",
-    "routing:logs": "docker logs -f jalsuraksha-valhalla"
+    "routing:logs": "docker logs -f jalsuraksha-valhalla",
+    "android:sync": "cap sync android",
+    "android:assets": "node scripts/generate-android-assets.mjs",
+    "android:apk": "cap sync android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
+    "@capacitor-community/background-geolocation": "^2.0.1",
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/push-notifications": "^9.0.2",
     "@hookform/resolvers": "^5.9.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.2",
@@ -47,6 +54,7 @@
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@tailwindcss/postcss": "^4",
     "@types/leaflet": "^1.9.22",
     "@types/node": "^22.20.4",

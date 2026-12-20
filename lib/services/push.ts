@@ -1,6 +1,7 @@
 import "server-only";
 
 import webpush, { WebPushError } from "web-push";
+import { FCM_PREFIX, fcmConfigured, sendFcm } from "@/lib/services/fcm";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Alert } from "@/types/domain";
 
@@ -59,33 +60,47 @@ export function pushTtlSeconds(alert: Pick<Alert, "expires_at">, now = Date.now(
 }
 
 /**
- * Sends an alert to every subscribed device. Subscriptions the push service
- * reports as gone (404/410) are deleted. Never throws.
+ * Sends an alert to every subscribed device: Web Push for browsers, FCM for
+ * the Android app (its siren notification channel). Subscriptions the push
+ * service reports as gone are deleted. Never throws.
  */
 export async function sendAlertPush(alert: PushableAlert): Promise<{ sent: number; removed: number; failed: number }> {
   const result = { sent: 0, removed: 0, failed: 0 };
-  if (!pushConfigured()) return result;
+  const web = pushConfigured();
+  const fcm = fcmConfigured();
+  if (!web && !fcm) return result;
   try {
     const admin = createSupabaseAdminClient();
     const { data: mode } = await admin.from("app_settings").select("value").eq("key", "data_mode").maybeSingle();
     if (!shouldPushAlert(alert, mode?.value === "simulation" ? "simulation" : "live")) return result;
 
-    webpush.setVapidDetails(
-      process.env.VAPID_SUBJECT || "https://jalsuraksha-nepal.vercel.app",
-      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
-      process.env.VAPID_PRIVATE_KEY!,
-    );
+    if (web) {
+      webpush.setVapidDetails(
+        process.env.VAPID_SUBJECT || "https://jalsuraksha-nepal.vercel.app",
+        process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
+        process.env.VAPID_PRIVATE_KEY!,
+      );
+    }
     const { data: subs } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth");
-    const payload = JSON.stringify(alertPushPayload(alert));
-    const options = { TTL: pushTtlSeconds(alert), urgency: "high" as const, timeout: 10_000 };
+    const content = alertPushPayload(alert);
+    const payload = JSON.stringify(content);
+    const ttl = pushTtlSeconds(alert);
+    const options = { TTL: ttl, urgency: "high" as const, timeout: 10_000 };
     const gone: string[] = [];
     const delivered: string[] = [];
 
-    const list = subs ?? [];
+    const list = (subs ?? []).filter((s) => (s.endpoint.startsWith(FCM_PREFIX) ? fcm : web));
     for (let i = 0; i < list.length; i += BATCH) {
       await Promise.all(
         list.slice(i, i + BATCH).map(async (s) => {
           try {
+            if (s.endpoint.startsWith(FCM_PREFIX)) {
+              const r = await sendFcm(s.endpoint.slice(FCM_PREFIX.length), content, ttl);
+              if (r === "sent") delivered.push(s.id);
+              else if (r === "gone") gone.push(s.id);
+              else result.failed += 1;
+              return;
+            }
             await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, options);
             delivered.push(s.id);
           } catch (error) {

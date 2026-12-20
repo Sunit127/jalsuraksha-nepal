@@ -1,0 +1,58 @@
+import { generateKeyPairSync, createVerify } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { fcmConfigured, fcmMessage, readServiceAccount, serviceAccountAssertion } from "@/lib/services/fcm";
+import { fcmTokenSchema } from "@/lib/validation/schemas";
+
+const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+const sa = { project_id: "jalsuraksha", client_email: "push@jalsuraksha.iam.gserviceaccount.com", private_key: pem };
+
+describe("readServiceAccount", () => {
+  it("reads the JSON and unescapes newlines stored by env UIs", () => {
+    const escaped = JSON.stringify({ ...sa, private_key: pem.replace(/\n/g, "\\n") });
+    expect(readServiceAccount({ FIREBASE_SERVICE_ACCOUNT: escaped })?.private_key).toBe(pem);
+  });
+  it("is off when missing or incomplete", () => {
+    expect(fcmConfigured({})).toBe(false);
+    expect(fcmConfigured({ FIREBASE_SERVICE_ACCOUNT: "{\"project_id\":\"x\"}" })).toBe(false);
+    expect(fcmConfigured({ FIREBASE_SERVICE_ACCOUNT: "not json" })).toBe(false);
+  });
+});
+
+describe("serviceAccountAssertion", () => {
+  it("is an RS256 JWT for the FCM scope, verifiable with the account's public key", () => {
+    const jwt = serviceAccountAssertion(sa, 1_800_000_000);
+    const [h, c, sig] = jwt.split(".");
+    expect(JSON.parse(Buffer.from(h, "base64url").toString())).toEqual({ alg: "RS256", typ: "JWT" });
+    const claims = JSON.parse(Buffer.from(c, "base64url").toString());
+    expect(claims).toMatchObject({
+      iss: sa.client_email,
+      scope: "https://www.googleapis.com/auth/firebase.messaging",
+      aud: "https://oauth2.googleapis.com/token",
+      exp: 1_800_000_000 + 3600,
+    });
+    const v = createVerify("RSA-SHA256");
+    v.update(`${h}.${c}`);
+    expect(v.verify(publicKey, Buffer.from(sig, "base64url"))).toBe(true);
+  });
+});
+
+describe("fcmMessage", () => {
+  it("rings the siren channel at max priority with the alert's data", () => {
+    const m = fcmMessage("tok", { title: "DANGER", body: "Move", tag: "alert:a1", url: "/citizen/alerts?alert=a1", urgent: true, alertId: "a1" }, 600);
+    expect(m.message.android).toMatchObject({
+      priority: "HIGH",
+      ttl: "600s",
+      notification: { channel_id: "flood-alarm", sound: "siren", tag: "alert:a1", notification_priority: "PRIORITY_MAX" },
+    });
+    expect(m.message.data).toEqual({ alertId: "a1", url: "/citizen/alerts?alert=a1", urgent: "1" });
+  });
+});
+
+describe("fcmTokenSchema", () => {
+  it("accepts FCM tokens and rejects junk", () => {
+    expect(fcmTokenSchema.safeParse({ fcmToken: "dQw4w9WgXcQ:APA91bHun4MxP5egoKMwt2KZFBaFUH-1RYqx" }).success).toBe(true);
+    expect(fcmTokenSchema.safeParse({ fcmToken: "<script>alert(1)</script>xxxxxxxxxx" }).success).toBe(false);
+    expect(fcmTokenSchema.safeParse({ fcmToken: "short" }).success).toBe(false);
+  });
+});

@@ -1,22 +1,31 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/lib/auth/session";
+import { FCM_PREFIX, fcmConfigured } from "@/lib/services/fcm";
 import { pushConfigured } from "@/lib/services/push";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { clientIp, rateLimit } from "@/lib/utilities/rate-limit";
-import { pushSubscriptionSchema } from "@/lib/validation/schemas";
+import { fcmTokenSchema, pushSubscriptionSchema } from "@/lib/validation/schemas";
 
 /**
  * Saves (POST) or removes (DELETE) this device's push subscription for
- * lock-screen flood alerts. Guests may subscribe; a signed-in user is linked.
+ * lock-screen flood alerts: a browser's Web Push subscription, or the
+ * Android app's FCM token. Guests may subscribe; a signed-in user is linked.
  */
 export async function POST(request: NextRequest) {
-  if (!pushConfigured()) return NextResponse.json({ error: "Push alerts are not enabled." }, { status: 404 });
   const limit = rateLimit(`push:${clientIp(request.headers)}`, 20, 10 * 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Too many requests." }, { status: 429 });
 
-  const parsed = pushSubscriptionSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Invalid subscription." }, { status: 400 });
+  const body = (await request.json().catch(() => null)) as unknown;
+  // Android app: an FCM token (stored with an "fcm:" endpoint; no Web Push keys).
+  const app = fcmTokenSchema.safeParse(body);
+  if (app.success && !fcmConfigured()) return NextResponse.json({ error: "App alerts are not enabled." }, { status: 404 });
+  if (!app.success && !pushConfigured()) return NextResponse.json({ error: "Push alerts are not enabled." }, { status: 404 });
+  const web = app.success ? null : pushSubscriptionSchema.safeParse(body);
+  if (web && !web.success) return NextResponse.json({ error: "Invalid subscription." }, { status: 400 });
+  const row = app.success
+    ? { endpoint: `${FCM_PREFIX}${app.data.fcmToken}`, p256dh: "fcm", auth: "fcm" }
+    : { endpoint: web!.data!.endpoint, p256dh: web!.data!.keys.p256dh, auth: web!.data!.keys.auth };
 
   const session = await getSessionContext();
   try {
@@ -24,9 +33,7 @@ export async function POST(request: NextRequest) {
       .from("push_subscriptions")
       .upsert(
         {
-          endpoint: parsed.data.endpoint,
-          p256dh: parsed.data.keys.p256dh,
-          auth: parsed.data.keys.auth,
+          ...row,
           user_id: session.userId && !session.isAnonymous ? session.userId : null,
         },
         { onConflict: "endpoint" },

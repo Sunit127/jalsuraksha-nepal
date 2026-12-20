@@ -1,5 +1,7 @@
 "use client";
 
+import { isNativeApp, nativePostJson } from "@/lib/native/app";
+
 /**
  * Offline location tracking for an open SOS. GPS works without mobile data,
  * so the phone keeps recording its position; the latest unsent fix is kept
@@ -71,6 +73,10 @@ export async function clearPendingFix(deliveredAt: string): Promise<void> {
 
 /** POSTs a fix; true when the server stored it (or the SOS no longer exists). */
 export async function sendFix(fix: PendingFix): Promise<boolean> {
+  // 404 = SOS gone, 400 = fix too old: nothing more to deliver.
+  const done = (status: number) => (status >= 200 && status < 300) || status === 404 || status === 400;
+  // Android app: native HTTP keeps working with the phone locked.
+  if (isNativeApp()) return done(await nativePostJson("/api/sos/location", fix));
   try {
     const res = await fetch("/api/sos/location", {
       method: "POST",

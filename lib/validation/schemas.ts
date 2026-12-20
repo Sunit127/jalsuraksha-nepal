@@ -139,6 +139,11 @@ export const pushSubscriptionSchema = z.object({
   }),
 });
 
+/** Android app: Firebase Cloud Messaging registration token. */
+export const fcmTokenSchema = z.object({
+  fcmToken: z.string().regex(/^[\w:.-]+$/, "Invalid token").min(20).max(900),
+});
+
 /** Live position update from the caller's phone while the SOS is open. */
 export const sosLocationUpdateSchema = sosTrackQuerySchema.extend({
   latitude: latitudeSchema,

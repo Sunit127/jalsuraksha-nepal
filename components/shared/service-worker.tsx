@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { registerNativePush } from "@/lib/native/push";
 import { refreshPushSubscription } from "@/lib/utilities/push-alerts";
 
 // Must match the cache names in public/sw.js (VERSION = "js-v4").
@@ -33,6 +34,11 @@ async function warmOfflineCache() {
  * alive on every page (citizen, sign-in, rescue console, …). Skipped in development so hot reload stays reliable.
  */
 export function ServiceWorkerRegistration() {
+  // Android app: native push (siren with the phone locked). No-op in browsers.
+  useEffect(() => {
+    void registerNativePush();
+  }, []);
+
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
     const register = () => {

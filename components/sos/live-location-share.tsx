@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MapPin, MapPinOff, Pause, Play, Smartphone, WifiOff } from "lucide-react";
+import { isNativeApp, startNativeTracking } from "@/lib/native/app";
 import { haversineMeters } from "@/lib/utilities/geo";
 import { formatClock, timeAgo } from "@/lib/utilities/format";
 import {
@@ -47,14 +48,23 @@ export function LiveLocationShare({ reference, token }: { reference: string; tok
     return () => clearInterval(t);
   }, []);
 
+  // Android app: a native background service tracks with the phone locked.
+  // null until known (after mount), so tracking starts once, on the right engine.
+  const [native, setNative] = useState<boolean | null>(null);
   useEffect(() => {
-    if (paused) return;
-    return keepScreenOn(setScreenOn);
-  }, [paused]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- platform check after mount
+    setNative(isNativeApp());
+  }, []);
 
   useEffect(() => {
-    if (paused) return;
-    if (typeof navigator === "undefined" || !("geolocation" in navigator) || !window.isSecureContext) {
+    // The web page keeps the screen on instead (browsers stop GPS when locked).
+    if (paused || native !== false) return;
+    return keepScreenOn(setScreenOn);
+  }, [paused, native]);
+
+  useEffect(() => {
+    if (paused || native === null) return;
+    if (!native && (typeof navigator === "undefined" || !("geolocation" in navigator) || !window.isSecureContext)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- capability check result
       setState("unavailable");
       return;
@@ -83,7 +93,7 @@ export function LiveLocationShare({ reference, token }: { reference: string; tok
       void deliver(stored);
     }
 
-    const onFix = (pos: GeolocationPosition) => {
+    const onFix = (pos: { coords: { latitude: number; longitude: number; accuracy: number }; timestamp: number }) => {
       const now = Date.now();
       const { latitude, longitude, accuracy } = pos.coords;
       const fix: PendingFix = {
@@ -112,33 +122,58 @@ export function LiveLocationShare({ reference, token }: { reference: string; tok
       });
     };
 
-    const id = navigator.geolocation.watchPosition(
-      onFix,
-      (err) => setState(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"),
-      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
-    );
-    // Heartbeat: re-read the position even when the watch stays quiet.
-    const beat = setInterval(
-      () => navigator.geolocation.getCurrentPosition(onFix, () => undefined, { maximumAge: 30_000, timeout: 20_000 }),
-      HEARTBEAT_MS,
-    );
+    let stopTracking: () => void = () => {};
+    let beat: ReturnType<typeof setInterval> | undefined;
+    if (native) {
+      void startNativeTracking(
+        (f) => onFix({ coords: f, timestamp: f.timestamp }),
+        (code) => alive && setState(code),
+      ).then(
+        (stop) => {
+          if (alive) stopTracking = stop;
+          else stop();
+        },
+        () => alive && setState("unavailable"),
+      );
+      // Heartbeat: re-send the newest fix so the control centre sees the phone is alive.
+      beat = setInterval(() => {
+        if (latest.current && last.current && Date.now() - last.current.at >= HEARTBEAT_MS) {
+          last.current = { ...last.current, at: Date.now() };
+          void deliver({ ...latest.current });
+        }
+      }, HEARTBEAT_MS);
+    } else {
+      const id = navigator.geolocation.watchPosition(
+        onFix,
+        (err) => setState(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"),
+        { enableHighAccuracy: true, maximumAge: 10_000, timeout: 30_000 },
+      );
+      stopTracking = () => navigator.geolocation.clearWatch(id);
+      // Heartbeat: re-read the position even when the watch stays quiet.
+      beat = setInterval(
+        () => navigator.geolocation.getCurrentPosition(onFix, () => undefined, { maximumAge: 30_000, timeout: 20_000 }),
+        HEARTBEAT_MS,
+      );
+    }
     // Signal is back: send the newest fix straight away, then a fresh one.
     const onOnline = () => {
       if (latest.current) void deliver(latest.current);
       last.current = null;
-      navigator.geolocation.getCurrentPosition(onFix, () => undefined, { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 });
+      if (!native) {
+        navigator.geolocation.getCurrentPosition(onFix, () => undefined, { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 });
+      }
     };
     const onOffline = () => setState("offline");
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
       alive = false;
-      navigator.geolocation.clearWatch(id);
+      stopTracking();
       clearInterval(beat);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [paused, reference, token]);
+  }, [paused, reference, token, native]);
 
   const ok = !paused && state === "sharing";
   const offline = !paused && state === "offline";
@@ -192,7 +227,9 @@ export function LiveLocationShare({ reference, token }: { reference: string; tok
       {!paused && (state === "sharing" || state === "offline") && (
         <span className="flex items-center gap-1.5 opacity-80">
           <Smartphone className="size-3.5 shrink-0" aria-hidden />
-          {screenOn
+          {native
+            ? "Location keeps updating even with the phone locked. Closing the notification or the app stops it."
+            : screenOn
             ? "Screen kept on so your location keeps updating. Keep this page open."
             : "Keep this page open and the screen on — phones stop location updates when locked."}
         </span>

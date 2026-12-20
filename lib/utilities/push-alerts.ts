@@ -141,13 +141,27 @@ export function refreshPushSubscription(): Promise<void> {
   return refreshing;
 }
 
-/** Calls `listener` when the service worker relays a flood alert push to this page. */
+/** Announces a flood alert push to this page (used by the Android app's native push). */
+export function emitPushedAlert(alertId: string | null) {
+  window.dispatchEvent(new CustomEvent(PUSHED_ALERT_MESSAGE, { detail: alertId }));
+}
+
+/**
+ * Calls `listener` when a flood alert push reaches this page: relayed by the
+ * service worker (web) or by the Android app's native push.
+ */
 export function onPushedAlert(listener: (alertId: string | null) => void): () => void {
-  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return () => {};
-  const handle = (event: MessageEvent) => {
+  if (typeof window === "undefined") return () => {};
+  const fromApp = (event: Event) => listener((event as CustomEvent<string | null>).detail ?? null);
+  window.addEventListener(PUSHED_ALERT_MESSAGE, fromApp);
+  const sw = "serviceWorker" in navigator ? navigator.serviceWorker : null;
+  const fromWorker = (event: MessageEvent) => {
     const data = event.data as { type?: string; alertId?: string } | null;
     if (data?.type === PUSHED_ALERT_MESSAGE) listener(data.alertId ?? null);
   };
-  navigator.serviceWorker.addEventListener("message", handle);
-  return () => navigator.serviceWorker.removeEventListener("message", handle);
+  sw?.addEventListener("message", fromWorker);
+  return () => {
+    window.removeEventListener(PUSHED_ALERT_MESSAGE, fromApp);
+    sw?.removeEventListener("message", fromWorker);
+  };
 }

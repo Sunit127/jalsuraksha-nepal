@@ -28,6 +28,7 @@ and rescue teams update their mission status in real time.
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started) (installation, environment variables, Supabase, database, demo accounts)
 - [Development, testing and build](#development-testing-and-build)
+- [Android app](#android-app)
 - [Deployment](#deployment)
 - [Hackathon demo scenario](#hackathon-demo-scenario)
 - [Security considerations](#security-considerations)
@@ -320,6 +321,27 @@ Test coverage:
 - **Database (pgTAP, 50 tests):** team-position privacy, data-mode and live-reading write protection, facilities admin-only, closed-until-capacity shelters, RLS isolation between citizens, anonymous/guest-session limits, role-escalation guard, workflow authorization and transitions, no double-booking of teams, dispatch conflicts between operators, no self-confirmation of hazards, visibility broadcast triggers.
 - **End to end (scripted with Playwright during development, not committed):** the full 14-step scenario across three browsers; phone OTP; GPS denied + no anonymous auth; operator connection drop and recovery. An axe WCAG 2 A/AA audit passes on all 18 screens, with no horizontal overflow at 360 px.
 
+## Android app
+
+`android/` is a [Capacitor](https://capacitorjs.com) app that loads the live website, so the web app and the Android app share one codebase. Every page works in both. On top of the website the app adds:
+
+- **Siren with the phone locked:** flood alerts arrive through Firebase Cloud Messaging on a "Flood alarms" notification channel. The channel plays a 30-second siren on the *alarm* volume, with vibration and full text on the lock screen.
+- **SOS location in the background:** a foreground service keeps sending the caller's GPS with the screen locked or the app in the background, and shows an Android notification while it runs.
+- **No tap needed for the in-app siren** (the app's WebView allows sound).
+
+**Get the APK:** the *Android app* GitHub Actions workflow builds `app-debug.apk` on every change to the app. Download it from the run's artifacts and install it on the phone (allow "install unknown apps"). To build locally you need Android Studio, Node 24 and Java 21:
+
+```bash
+npx cap sync android && cd android && ./gradlew assembleDebug
+```
+
+**Turn on lock-screen siren alerts (Firebase, one-time):**
+1. Create a Firebase project and add an Android app with package name `np.jalsuraksha.app`.
+2. Save its `google-services.json` as the repository secret `GOOGLE_SERVICES_JSON` (GitHub → Settings → Secrets and variables → Actions). The workflow builds it into the app.
+3. In Firebase → Project settings → Service accounts, generate a private key. Set the JSON as `FIREBASE_SERVICE_ACCOUNT` in Vercel (production and preview).
+
+Without Firebase the app still builds and works, using the in-app siren and background location only. Set `CAP_SERVER_URL` (or the workflow's *server_url* input) to point the app at a preview deployment. After changing the icon or the siren, run `node scripts/generate-android-assets.mjs`.
+
 ## Deployment
 
 Vercel + hosted Supabase. The step-by-step guide is in
@@ -403,7 +425,7 @@ as you go (steps 1–3 are just screens to show).
 - Locations are approximate. Shelter and team names are illustrative and phone numbers are fake.
 - Real SMS login codes need Twilio credentials (`TWILIO_*`); without them, development prints codes to the dev terminal and production refuses honestly. Test numbers always work.
 - No telecom SMS fallback gateway is connected; only the parser and endpoint exist.
-- Browsers stop GPS for web pages once the phone is locked or the app is closed, so the app keeps the screen on during an SOS; continuous tracking with the phone locked needs a native app.
+- In a browser, GPS stops once the phone is locked or the page is closed, so the web app keeps the screen on during an SOS. The Android app tracks in the background.
 - Web pages cannot play their own siren from a fully closed app. With the app closed, a locked phone uses the device's notification sound, repeated for urgent alerts. iPhones need the app added to the Home Screen (iOS 16.4+) for lock-screen alerts. The in-app siren needs one tap per visit before browsers allow sound.
 - The SOS priority score orders the queue. It never decides who deserves rescue, and operators review every request.
 
