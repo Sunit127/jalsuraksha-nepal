@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
+import { registerNativePush } from "@/lib/native/push";
+import { refreshPushSubscription } from "@/lib/utilities/push-alerts";
 
-// Must match the cache names in public/sw.js (VERSION = "js-v3").
-const STATIC_CACHE = "js-v3-static";
-const DATA_CACHE = "js-v3-data";
+// Must match the cache names in public/sw.js (VERSION = "js-v4").
+const STATIC_CACHE = "js-v4-static";
+const DATA_CACHE = "js-v4-data";
 
 /**
  * The first page load happens before the worker controls the page, so its
@@ -27,17 +29,23 @@ async function warmOfflineCache() {
 }
 
 /**
- * Registers the offline service worker in production builds and warms the
- * offline caches. Skipped in development so hot reload stays reliable.
+ * Registers the offline service worker in production builds, warms the
+ * offline caches and keeps this device's lock-screen alert subscription
+ * alive on every page (citizen, sign-in, rescue console, …). Skipped in development so hot reload stays reliable.
  */
 export function ServiceWorkerRegistration() {
+  // Android app: native push (siren with the phone locked). No-op in browsers.
+  useEffect(() => {
+    void registerNativePush();
+  }, []);
+
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
     const register = () => {
       navigator.serviceWorker
         .register("/sw.js", { scope: "/" })
         .then(() => navigator.serviceWorker.ready)
-        .then(warmOfflineCache)
+        .then(() => Promise.allSettled([warmOfflineCache(), refreshPushSubscription()]))
         .catch((error) => console.warn("[sw] registration failed", error));
     };
     if (document.readyState === "complete") register();

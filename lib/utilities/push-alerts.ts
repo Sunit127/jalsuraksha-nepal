@@ -10,6 +10,27 @@
 export type PushState = "unsupported" | "needs-install" | "off" | "on" | "denied";
 
 const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? "";
+/** Set when the person turns alerts off here, so they are not silently restored. */
+const OPT_OUT_KEY = "js:push-opt-out";
+/** Message the service worker sends open pages when a flood alert push arrives. */
+export const PUSHED_ALERT_MESSAGE = "js:flood-alert";
+
+function setOptOut(on: boolean) {
+  try {
+    if (on) localStorage.setItem(OPT_OUT_KEY, "1");
+    else localStorage.removeItem(OPT_OUT_KEY);
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+function optedOut(): boolean {
+  try {
+    return localStorage.getItem(OPT_OUT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 function isIos(): boolean {
   return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -75,10 +96,13 @@ export async function enablePushAlerts(): Promise<PushState> {
   const sub =
     (await reg.pushManager.getSubscription()) ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(VAPID_PUBLIC_KEY) }));
-  return (await save(sub)) ? "on" : "off";
+  if (!(await save(sub))) return "off";
+  setOptOut(false);
+  return "on";
 }
 
 export async function disablePushAlerts(): Promise<PushState> {
+  setOptOut(true);
   const reg = await registration();
   const sub = await reg?.pushManager.getSubscription();
   if (sub) {
@@ -92,13 +116,52 @@ export async function disablePushAlerts(): Promise<PushState> {
   return "off";
 }
 
+let refreshing: Promise<void> | null = null;
+
 /**
- * On each visit with permission granted, re-send the subscription (links a
- * new sign-in, and restores it if the server dropped it).
+ * On each page load: re-send the subscription (links a new sign-in, and
+ * restores it if the server dropped it). If permission is still granted but
+ * the browser lost the subscription (expired or rotated), subscribe again
+ * without a prompt — unless the person turned alerts off. Shared per load.
  */
-export async function refreshPushSubscription(): Promise<void> {
-  if ((await readPushState()) !== "on") return;
-  const reg = await registration();
-  const sub = await reg?.pushManager.getSubscription();
-  if (sub) await save(sub);
+export function refreshPushSubscription(): Promise<void> {
+  refreshing ??= (async () => {
+    try {
+      const state = await readPushState();
+      if (state === "on") {
+        const sub = await (await registration())?.pushManager.getSubscription();
+        if (sub) await save(sub);
+      } else if (state === "off" && Notification.permission === "granted" && !optedOut()) {
+        await enablePushAlerts();
+      }
+    } catch {
+      // Best-effort; the toggle still lets the person turn alerts on.
+    }
+  })();
+  return refreshing;
+}
+
+/** Announces a flood alert push to this page (used by the Android app's native push). */
+export function emitPushedAlert(alertId: string | null) {
+  window.dispatchEvent(new CustomEvent(PUSHED_ALERT_MESSAGE, { detail: alertId }));
+}
+
+/**
+ * Calls `listener` when a flood alert push reaches this page: relayed by the
+ * service worker (web) or by the Android app's native push.
+ */
+export function onPushedAlert(listener: (alertId: string | null) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const fromApp = (event: Event) => listener((event as CustomEvent<string | null>).detail ?? null);
+  window.addEventListener(PUSHED_ALERT_MESSAGE, fromApp);
+  const sw = "serviceWorker" in navigator ? navigator.serviceWorker : null;
+  const fromWorker = (event: MessageEvent) => {
+    const data = event.data as { type?: string; alertId?: string } | null;
+    if (data?.type === PUSHED_ALERT_MESSAGE) listener(data.alertId ?? null);
+  };
+  sw?.addEventListener("message", fromWorker);
+  return () => {
+    window.removeEventListener(PUSHED_ALERT_MESSAGE, fromApp);
+    sw?.removeEventListener("message", fromWorker);
+  };
 }

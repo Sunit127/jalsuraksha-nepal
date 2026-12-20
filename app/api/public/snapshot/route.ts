@@ -13,6 +13,7 @@ export async function GET() {
     {
       fetchedAt: snapshot.fetchedAt,
       ok: snapshot.ok,
+      dataMode: snapshot.dataMode,
       alerts: snapshot.alerts,
       shelters: snapshot.shelters.map((s) => ({
         id: s.id,

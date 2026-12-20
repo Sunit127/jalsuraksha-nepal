@@ -1,0 +1,120 @@
+import "server-only";
+
+import { createSign } from "node:crypto";
+
+/**
+ * Firebase Cloud Messaging (HTTP v1) for the Android app. Browser devices
+ * use Web Push (lib/services/push.ts); app installs register an FCM token
+ * stored in push_subscriptions with an "fcm:" endpoint prefix.
+ *
+ * FIREBASE_SERVICE_ACCOUNT holds the service-account JSON (Firebase console
+ * → Project settings → Service accounts → Generate new private key).
+ */
+export const FCM_PREFIX = "fcm:";
+/** Created by the app in MainActivity.java: siren on the alarm stream. */
+export const FLOOD_ALARM_CHANNEL = "flood-alarm";
+
+type ServiceAccount = { project_id: string; client_email: string; private_key: string };
+
+export function readServiceAccount(env: Record<string, string | undefined> = process.env): ServiceAccount | null {
+  const raw = env.FIREBASE_SERVICE_ACCOUNT;
+  if (!raw) return null;
+  try {
+    const sa = JSON.parse(raw) as Partial<ServiceAccount>;
+    if (!sa.project_id || !sa.client_email || !sa.private_key) return null;
+    // Env UIs often store the key's newlines escaped.
+    return { project_id: sa.project_id, client_email: sa.client_email, private_key: sa.private_key.replace(/\\n/g, "\n") };
+  } catch {
+    return null;
+  }
+}
+
+export function fcmConfigured(env: Record<string, string | undefined> = process.env): boolean {
+  return readServiceAccount(env) !== null;
+}
+
+const b64url = (v: string | Buffer) => Buffer.from(v).toString("base64url");
+
+/** Signed JWT assertion for Google's OAuth token endpoint (RS256). */
+export function serviceAccountAssertion(sa: ServiceAccount, nowS = Math.floor(Date.now() / 1000)): string {
+  const header = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = b64url(
+    JSON.stringify({
+      iss: sa.client_email,
+      scope: "https://www.googleapis.com/auth/firebase.messaging",
+      aud: "https://oauth2.googleapis.com/token",
+      iat: nowS,
+      exp: nowS + 3600,
+    }),
+  );
+  const signer = createSign("RSA-SHA256");
+  signer.update(`${header}.${claims}`);
+  return `${header}.${claims}.${b64url(signer.sign(sa.private_key))}`;
+}
+
+let cached: { token: string; expires: number } | null = null;
+
+async function accessToken(sa: ServiceAccount): Promise<string> {
+  if (cached && cached.expires > Date.now() + 60_000) return cached.token;
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: serviceAccountAssertion(sa),
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`FCM auth failed: ${res.status}`);
+  const data = (await res.json()) as { access_token: string; expires_in: number };
+  cached = { token: data.access_token, expires: Date.now() + data.expires_in * 1000 };
+  return data.access_token;
+}
+
+export type FcmAlert = { title: string; body: string; tag: string; url: string; urgent: boolean; alertId: string };
+
+/**
+ * A notification message, so Android shows it on the siren channel even when
+ * the app is closed; `data` carries what the app needs when it is open/tapped.
+ */
+export function fcmMessage(token: string, alert: FcmAlert, ttlSeconds: number) {
+  return {
+    message: {
+      token,
+      notification: { title: alert.title, body: alert.body },
+      data: { alertId: alert.alertId, url: alert.url, urgent: alert.urgent ? "1" : "0" },
+      android: {
+        priority: "HIGH",
+        ttl: `${ttlSeconds}s`,
+        notification: {
+          channel_id: FLOOD_ALARM_CHANNEL,
+          tag: alert.tag,
+          notification_priority: "PRIORITY_MAX",
+          visibility: "PUBLIC",
+          default_sound: false,
+          sound: "siren",
+        },
+      },
+    },
+  };
+}
+
+export type FcmResult = "sent" | "gone" | "failed";
+
+export async function sendFcm(token: string, alert: FcmAlert, ttlSeconds: number): Promise<FcmResult> {
+  const sa = readServiceAccount();
+  if (!sa) return "failed";
+  const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${await accessToken(sa)}`, "Content-Type": "application/json" },
+    body: JSON.stringify(fcmMessage(token, alert, ttlSeconds)),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.ok) return "sent";
+  // App uninstalled / token rotated.
+  if (res.status === 404) return "gone";
+  const text = await res.text().catch(() => "");
+  if (/UNREGISTERED|registration-token-not-registered/i.test(text)) return "gone";
+  console.error("[fcm] send failed", res.status, text.slice(0, 200));
+  return "failed";
+}

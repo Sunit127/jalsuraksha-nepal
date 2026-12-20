@@ -6,7 +6,9 @@ import type { PublicSnapshot } from "@/lib/supabase/queries";
 import { useRealtimeRows, useResync, type RealtimeState } from "@/lib/supabase/use-realtime-rows";
 import { highestRiskZone, scoreZones, zoneForPoint, type ScoredZone } from "@/lib/risk-engine/zones";
 import { haversineMeters } from "@/lib/utilities/geo";
+import { severityRank } from "@/lib/utilities/alarm-acks";
 import { showDesktopAlert } from "@/lib/utilities/desktop-alerts";
+import { onPushedAlert } from "@/lib/utilities/push-alerts";
 import { useLocationState, type LocationState } from "@/lib/utilities/use-location";
 import { HOSPITALS } from "@/lib/demo/scenario";
 import type { DataMode, LiveRiskZone } from "@/lib/hydromet/live";
@@ -67,8 +69,9 @@ function announceAlert(alert: Alert, open: () => void) {
     title,
     body: alert.description,
     tag: `alert:${alert.id}`,
-    urgent: alert.severity === "danger",
+    urgent: alert.severity === "danger" || alert.severity === "high",
     onOpen: open,
+    url: `/citizen/alerts?alert=${alert.id}`,
   });
 }
 
@@ -132,12 +135,17 @@ export function CitizenDataProvider({
   const touch = () => setLastSync(new Date().toISOString());
   const resync = useResync();
   const router = useRouter();
-  // Alerts already on screen when the app opened are not announced again.
-  const seenAlerts = useRef(new Set(initial.alerts.map((a) => a.id)));
+  // Alerts already on screen when the app opened are not announced again,
+  // unless they escalate (id → highest severity rank announced).
+  const seenAlerts = useRef(new Map(initial.alerts.map((a) => [a.id, severityRank(a.severity)])));
   useEffect(() => {
     // Alerts that arrived via a snapshot refresh (e.g. after reconnecting) count as seen.
-    for (const a of initial.alerts) seenAlerts.current.add(a.id);
+    for (const a of initial.alerts) {
+      seenAlerts.current.set(a.id, Math.max(seenAlerts.current.get(a.id) ?? -1, severityRank(a.severity)));
+    }
   }, [initial]);
+  // A lock-screen push reached this page (its websocket may be asleep): fetch now.
+  useEffect(() => onPushedAlert(() => resync()), [resync]);
 
   const alerts = useRealtimeRows("alerts", base.alerts, {
     keep: (a) =>
@@ -149,9 +157,10 @@ export function CitizenDataProvider({
       const a = payload.new as Alert;
       if (!a.is_active || (a.expires_at && new Date(a.expires_at) <= new Date())) return;
       if (base.dataMode === "live" && a.source_type === "simulated") return;
-      if (seenAlerts.current.has(a.id)) return;
-      seenAlerts.current.add(a.id);
-      announceAlert(a, () => router.push("/citizen/alerts"));
+      const rank = severityRank(a.severity);
+      if ((seenAlerts.current.get(a.id) ?? -1) >= rank) return;
+      seenAlerts.current.set(a.id, rank);
+      announceAlert(a, () => router.push(`/citizen/alerts?alert=${a.id}`));
     },
     onSubscribed: resync,
   });

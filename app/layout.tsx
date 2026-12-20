@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { GlobalAlertAlarm } from "@/components/alerts/global-alert-alarm";
 import { ServiceWorkerRegistration } from "@/components/shared/service-worker";
 import { Toaster } from "@/components/ui/sonner";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -46,6 +47,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </div>
         )}
         {children}
+        <GlobalAlertAlarm />
         <Toaster position="top-center" />
         <ServiceWorkerRegistration />
       </body>

@@ -139,11 +139,21 @@ export const pushSubscriptionSchema = z.object({
   }),
 });
 
+/** Android app: Firebase Cloud Messaging registration token. */
+export const fcmTokenSchema = z.object({
+  fcmToken: z.string().regex(/^[\w:.-]+$/, "Invalid token").min(20).max(900),
+});
+
 /** Live position update from the caller's phone while the SOS is open. */
 export const sosLocationUpdateSchema = sosTrackQuerySchema.extend({
   latitude: latitudeSchema,
   longitude: longitudeSchema,
   accuracyM: z.number().finite().min(0).optional(),
+  /** When the fix was taken (sent later after being offline). At most 24 h old. */
+  recordedAt: z.iso
+    .datetime({ offset: true })
+    .refine((v) => Date.now() - Date.parse(v) <= 24 * 3600_000, "Position is too old.")
+    .optional(),
 });
 
 // ---------------------------------------------------------------------------

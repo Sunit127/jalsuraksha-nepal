@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  sosLocationUpdateSchema,
   detectImageType,
   hazardReportSchema,
   isInNepal,
@@ -124,5 +125,20 @@ describe("detectImageType (upload magic bytes)", () => {
     expect(detectImageType(new TextEncoder().encode("<svg onload=alert(1)>"))).toBeNull();
     expect(detectImageType(new TextEncoder().encode("GIF89a"))).toBeNull();
     expect(detectImageType(new Uint8Array([]))).toBeNull();
+  });
+});
+
+describe("sosLocationUpdateSchema recordedAt (offline fixes)", () => {
+  const base = { ref: "SOS-NEP-1234", token: "8b0c4f3e-2f1a-4c55-9d6e-1a2b3c4d5e6f", latitude: 27.68, longitude: 84.43 };
+  it("accepts a fix recorded a few minutes ago", () => {
+    const recordedAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    expect(sosLocationUpdateSchema.safeParse({ ...base, recordedAt }).success).toBe(true);
+  });
+  it("still accepts updates without a recorded time", () => {
+    expect(sosLocationUpdateSchema.safeParse(base).success).toBe(true);
+  });
+  it("rejects fixes older than a day and malformed times", () => {
+    expect(sosLocationUpdateSchema.safeParse({ ...base, recordedAt: new Date(Date.now() - 25 * 3600_000).toISOString() }).success).toBe(false);
+    expect(sosLocationUpdateSchema.safeParse({ ...base, recordedAt: "yesterday" }).success).toBe(false);
   });
 });

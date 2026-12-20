@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertPushPayload, pushConfigured, pushTtlSeconds, shouldPushAlert } from "@/lib/services/push";
+import { alertPushPayload, isEscalation, pushConfigured, pushTtlSeconds, shouldPushAlert } from "@/lib/services/push";
 import { pushSubscriptionSchema } from "@/lib/validation/schemas";
 
 const NOW = Date.parse("2026-10-01T06:00:00Z");
@@ -34,8 +34,9 @@ describe("alertPushPayload", () => {
       title: "DANGER FLOOD ALERT — Narayani above danger level",
       body: "Move to higher ground now.",
       tag: "alert:a1",
-      url: "/citizen/alerts",
+      url: "/citizen/alerts?alert=a1",
       urgent: true,
+      alertId: "a1",
     });
   });
   it("marks watch/info as not urgent and shortens long text", () => {
@@ -64,5 +65,14 @@ describe("push configuration and input", () => {
     expect(pushSubscriptionSchema.safeParse({ endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys }).success).toBe(true);
     expect(pushSubscriptionSchema.safeParse({ endpoint: "http://evil.example/x", keys }).success).toBe(false);
     expect(pushSubscriptionSchema.safeParse({ endpoint: "https://fcm.googleapis.com/x", keys: { p256dh: "" , auth: "a" } }).success).toBe(false);
+  });
+});
+
+describe("isEscalation", () => {
+  it("is true only when the severity goes up", () => {
+    expect(isEscalation("high", "danger")).toBe(true);
+    expect(isEscalation("watch", "high")).toBe(true);
+    expect(isEscalation("danger", "danger")).toBe(false);
+    expect(isEscalation("danger", "high")).toBe(false);
   });
 });
