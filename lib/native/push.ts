@@ -4,6 +4,32 @@ import { nativePushAvailable } from "@/lib/native/app";
 import { emitPushedAlert } from "@/lib/utilities/push-alerts";
 
 let started: Promise<void> | null = null;
+const TOKEN_KEY = "js:fcm-token";
+
+/** This install's FCM token, once registered (used by "Test the alarm"). */
+export function nativePushToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Asks the server to ring this phone once, after a short delay. */
+export async function requestTestAlarm(): Promise<"ok" | "unavailable" | "failed"> {
+  const token = nativePushToken();
+  if (!token) return "unavailable";
+  try {
+    const res = await fetch("/api/push/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fcmToken: token }),
+    });
+    return res.ok ? "ok" : res.status === 404 ? "unavailable" : "failed";
+  } catch {
+    return "failed";
+  }
+}
 
 /**
  * Android app: register for Firebase push so flood alerts ring the siren
@@ -21,6 +47,11 @@ export function registerNativePush(): Promise<void> {
       if (perm.receive !== "granted") return;
 
       await PushNotifications.addListener("registration", ({ value }) => {
+        try {
+          localStorage.setItem(TOKEN_KEY, value);
+        } catch {
+          // Storage unavailable: the test button stays hidden.
+        }
         void fetch("/api/push/subscribe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

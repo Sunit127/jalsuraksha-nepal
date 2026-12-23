@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { BatteryCharging, BellRing, CheckCircle2, CircleAlert, RefreshCcw, Smartphone } from "lucide-react";
+import { isNativeApp } from "@/lib/native/app";
+import { requestTestAlarm } from "@/lib/native/push";
+import { BatteryCharging, BellRing, CheckCircle2, CircleAlert, Loader2, MoonStar, RefreshCcw, Siren, Smartphone } from "lucide-react";
 import { useI18n } from "@/components/i18n/i18n-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,12 +26,16 @@ const MAKER_NAME = { xiaomi: "Xiaomi / Redmi / POCO", oppo: "OPPO / realme / One
 export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhenNeeded?: boolean; className?: string }) {
   const { t } = useI18n();
   const [status, setStatus] = useState<PhoneSetupStatus | null>(null);
+  const [native, setNative] = useState(false);
+  const [test, setTest] = useState<"idle" | "sending" | "ok" | "unavailable" | "failed">("idle");
 
   const refresh = useCallback(() => {
     void phoneSetupStatus().then(setStatus);
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only check
+    setNative(isNativeApp());
     refresh();
     // Coming back from Android settings: check again.
     const onVisible = () => document.visibilityState === "visible" && refresh();
@@ -37,15 +43,25 @@ export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhen
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
-  if (!status) return null;
-  const allGood = status.notifications && status.alarmChannel && status.battery;
+  // Older app builds have no PhoneSetup plugin: still offer the test and the tips.
+  if (!native || (onlyWhenNeeded && !status)) return null;
+  const allGood = status ? status.notifications && status.alarmChannel && status.battery : false;
   if (onlyWhenNeeded && allGood) return null;
-  const maker = makerGroup(status.manufacturer);
+  const maker = makerGroup(status?.manufacturer ?? "");
 
-  const items = [
+  const runTest = async () => {
+    setTest("sending");
+    setTest(await requestTestAlarm());
+  };
+
+  const items = !status ? [] : [
     { ok: status.notifications, icon: BellRing, label: t("account.setup.notifications"), fix: t("account.setup.notificationsFix"), action: () => openNotificationSettings(false) },
     { ok: status.alarmChannel, icon: BellRing, label: t("account.setup.channel"), fix: t("account.setup.channelFix"), action: () => openNotificationSettings(true) },
     { ok: status.battery, icon: BatteryCharging, label: t("account.setup.battery"), fix: t("account.setup.batteryFix"), action: requestIgnoreBattery },
+    // Advisory: only matters for people who use Do Not Disturb, so it never counts against "ready".
+    ...(status.dndBypass === undefined || onlyWhenNeeded
+      ? []
+      : [{ ok: status.dndBypass, icon: MoonStar, label: t("account.setup.dnd"), fix: t("account.setup.dndFix"), action: () => openNotificationSettings(true), advisory: true }]),
   ];
 
   return (
@@ -60,14 +76,14 @@ export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhen
           <p className="text-sm text-muted-foreground">{allGood ? t("account.setup.ready") : t("account.setup.intro")}</p>
         </div>
       </div>
-      <ul className="grid gap-2">
+      {items.length > 0 && <ul className="grid gap-2">
         {items.map((item) => (
           <li key={item.label} className="flex items-center justify-between gap-2 rounded-xl bg-card px-3 py-2 text-sm">
             <span className="flex items-center gap-2">
               {item.ok ? (
                 <CheckCircle2 className="size-4 shrink-0 text-safe-ink" aria-hidden />
               ) : (
-                <CircleAlert className="size-4 shrink-0 text-danger-ink" aria-hidden />
+                <CircleAlert className={cn("size-4 shrink-0", "advisory" in item ? "text-high-ink" : "text-danger-ink")} aria-hidden />
               )}
               {item.label}
             </span>
@@ -78,7 +94,19 @@ export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhen
             )}
           </li>
         ))}
-      </ul>
+      </ul>}
+      <div className="grid gap-2 rounded-xl bg-card px-3 py-3 text-sm">
+        <p className="text-muted-foreground">{t("account.setup.testHint")}</p>
+        <Button onClick={() => void runTest()} disabled={test === "sending"} className="justify-self-start">
+          {test === "sending" ? <Loader2 className="animate-spin" /> : <Siren />} {t("account.setup.test")}
+        </Button>
+        {test !== "idle" && test !== "sending" && (
+          <p role="status" className={cn("font-medium", test === "ok" ? "text-safe-ink" : "text-danger-ink")}>
+            {test === "ok" ? t("account.setup.testSent") : test === "unavailable" ? t("account.setup.testUnavailable") : t("account.setup.testFailed")}
+          </p>
+        )}
+        {test === "ok" && <p className="text-xs text-muted-foreground">{t("account.setup.testMissed")}</p>}
+      </div>
       {(maker !== "other" || !allGood) && (
         <div className="rounded-xl bg-card px-3 py-2 text-sm">
           {maker !== "other" && (
