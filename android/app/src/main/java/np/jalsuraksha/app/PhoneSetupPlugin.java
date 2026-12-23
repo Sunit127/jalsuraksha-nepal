@@ -30,9 +30,11 @@ public class PhoneSetupPlugin extends Plugin {
         NotificationManager manager = ctx.getSystemService(NotificationManager.class);
         boolean notifications = NotificationManagerCompat.from(ctx).areNotificationsEnabled();
         boolean channel = true;
+        boolean dnd = false;
         if (manager != null) {
             NotificationChannel c = manager.getNotificationChannel(MainActivity.FLOOD_ALARM_CHANNEL);
             channel = c == null || c.getImportance() >= NotificationManager.IMPORTANCE_HIGH;
+            dnd = c != null && c.canBypassDnd();
         }
         PowerManager power = ctx.getSystemService(PowerManager.class);
         boolean battery = power == null || power.isIgnoringBatteryOptimizations(ctx.getPackageName());
@@ -40,6 +42,7 @@ public class PhoneSetupPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("notifications", notifications);
         ret.put("alarmChannel", channel);
+        ret.put("dndBypass", dnd);
         ret.put("battery", battery);
         ret.put("manufacturer", Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase());
         ret.put("sdk", Build.VERSION.SDK_INT);

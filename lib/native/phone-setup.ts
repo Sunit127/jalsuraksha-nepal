@@ -14,6 +14,8 @@ type PhoneSetupPlugin = {
 export type PhoneSetupStatus = {
   notifications: boolean;
   alarmChannel: boolean;
+  /** "Override Do Not Disturb" is on for the Flood alarms channel (older builds: undefined). */
+  dndBypass?: boolean;
   battery: boolean;
   manufacturer: string;
   sdk: number;
