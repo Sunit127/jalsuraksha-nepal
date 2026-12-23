@@ -17,6 +17,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(PhoneSetupPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         createFloodAlarmChannel();

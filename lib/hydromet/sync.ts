@@ -2,7 +2,14 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { inPilotBbox } from "@/lib/geo/pilot-area";
-import { FORECAST_MAX_AGE_MS, fetchRainForecast, type RainForecast } from "@/lib/hydromet/forecast";
+import {
+  FORECAST_MAX_AGE_MS,
+  RIVER_FORECAST_MAX_AGE_MS,
+  fetchRainForecast,
+  fetchRiverForecast,
+  type RainForecast,
+  type RiverForecast,
+} from "@/lib/hydromet/forecast";
 import { isEscalation, sendAlertPush } from "@/lib/services/push";
 import { DATA_USER_AGENT } from "@/lib/services/reference-data";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -76,6 +83,8 @@ async function bipad<T>(path: string): Promise<T[]> {
 export type SyncSummary = {
   at: string;
   ok: boolean;
+  /** Last successful sync, kept across failures (see lib/hydromet/feed-health.ts). */
+  lastOkAt?: string;
   riverStations: number;
   rainStations: number;
   freshRiver: number;
@@ -187,8 +196,14 @@ async function runSync(admin: Admin): Promise<SyncSummary> {
     summary.error = error instanceof Error ? error.message : String(error);
     console.error("[hydromet] sync failed", summary.error);
   }
+  if (summary.ok) summary.lastOkAt = summary.at;
+  else {
+    const { data: prev } = await admin.from("app_settings").select("value").eq("key", "hydromet_last_sync").maybeSingle();
+    const p = prev?.value as Partial<SyncSummary> | undefined;
+    summary.lastOkAt = p?.lastOkAt ?? (p?.ok ? p.at : undefined);
+  }
   await admin.from("app_settings").upsert({ key: "hydromet_last_sync", value: summary as unknown as NonNullable<Json> });
-  await refreshRainForecast(admin, now);
+  await Promise.all([refreshRainForecast(admin, now), refreshRiverForecast(admin, now)]);
   return summary;
 }
 
@@ -206,6 +221,23 @@ async function refreshRainForecast(admin: Admin, now: Date) {
     await admin.from("app_settings").upsert({ key: "rain_forecast", value: forecast as unknown as NonNullable<Json> });
   } catch (error) {
     console.error("[forecast] refresh failed", error instanceof Error ? error.message : error);
+  }
+}
+
+/**
+ * River-flow forecast (GloFAS via Open-Meteo) at every DHM river gauge, at
+ * most every 3 hours. Shown as an outlook only; it never raises alerts.
+ */
+async function refreshRiverForecast(admin: Admin, now: Date) {
+  try {
+    const { data: current } = await admin.from("app_settings").select("value").eq("key", "river_forecast").maybeSingle();
+    const prev = current?.value as RiverForecast | undefined;
+    if (prev?.ok && now.getTime() - new Date(prev.at).getTime() < RIVER_FORECAST_MAX_AGE_MS) return;
+    const { data: stations } = await admin.from("hydromet_stations").select("id, name, latitude, longitude").eq("kind", "river");
+    const forecast = await fetchRiverForecast(stations ?? [], fetch, now);
+    await admin.from("app_settings").upsert({ key: "river_forecast", value: forecast as unknown as NonNullable<Json> });
+  } catch (error) {
+    console.error("[forecast] river-flow refresh failed", error instanceof Error ? error.message : error);
   }
 }
 
@@ -236,7 +268,10 @@ async function applyGaugeAlerts(admin: Admin, stations: HydrometStation[], now: 
       title: `${s.name}: river above ${label} level`,
       description: `DHM gauge reads ${water.toFixed(2)} m at ${npt(s.observed_at!)} NPT (warning ${warning.toFixed(1)} m${
         danger !== null ? `, danger ${danger.toFixed(1)} m` : ""
-      }). Trend: ${(s.trend ?? "unknown").toLowerCase()}. Stay away from the river bank and be ready to move to higher ground.`,
+      }). Trend: ${(s.trend ?? "unknown").toLowerCase()}. Stay away from the river bank and be ready to move to higher ground.\n\n${
+        // The server does not know each reader's language, so official gauge alerts carry both.
+        `${s.name}: नदी ${level === "danger" ? "खतरा" : "चेतावनी"} तहभन्दा माथि (${water.toFixed(2)} मि.)। नदी किनारबाट टाढा रहनुहोस् र अग्लो ठाउँमा जान तयार रहनुहोस्।`
+      }`,
       severity: (level === "danger" ? "danger" : "high") as Database["public"]["Enums"]["alert_severity"],
       source: "DHM river gauge (hydrology.gov.np via BIPAD)",
       source_type: "official" as const,

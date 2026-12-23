@@ -1,8 +1,11 @@
 "use client";
 
+import { useI18n } from "@/components/i18n/i18n-provider";
+import type { TFunction } from "@/lib/i18n/translate";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PublicSnapshot } from "@/lib/supabase/queries";
+import type { RainForecast, RiverForecast } from "@/lib/hydromet/forecast";
 import { useRealtimeRows, useResync, type RealtimeState } from "@/lib/supabase/use-realtime-rows";
 import { highestRiskZone, scoreZones, zoneForPoint, type ScoredZone } from "@/lib/risk-engine/zones";
 import { haversineMeters } from "@/lib/utilities/geo";
@@ -38,6 +41,8 @@ type CitizenData = {
   /** live = DHM readings drive risk; simulation = labelled demo scenario. */
   dataMode: DataMode;
   hydrometSyncedAt: string | null;
+  rainForecast: RainForecast | null;
+  riverForecast: RiverForecast | null;
   /** True when focusZone actually contains the user. */
   focusIsUserZone: boolean;
   nearestShelters: (Shelter & { distanceM: number })[];
@@ -63,8 +68,8 @@ export function useCitizenData(): CitizenData {
  * person enabled them and the tab is in the background. The in-app alarm
  * (AlertAlarm) rings until the person closes it.
  */
-function announceAlert(alert: Alert, open: () => void) {
-  const title = `${alert.severity.toUpperCase()} ALERT — ${alert.title}`;
+function announceAlert(alert: Alert, open: () => void, t: TFunction) {
+  const title = t("alerts.notificationTitle", { severity: t(`common.severity.${alert.severity}`), title: alert.title });
   showDesktopAlert({
     title,
     body: alert.description,
@@ -88,6 +93,8 @@ function readSnapshot(): PublicSnapshot | null {
       hospitals: snap.hospitals ?? [],
       dataMode: snap.dataMode ?? "live",
       hydrometSyncedAt: snap.hydrometSyncedAt ?? null,
+      rainForecast: snap.rainForecast ?? null,
+      riverForecast: snap.riverForecast ?? null,
       fetchedAt: snap.fetchedAt ?? new Date(0).toISOString(),
       ok: Boolean(snap.ok),
     };
@@ -135,6 +142,12 @@ export function CitizenDataProvider({
   const touch = () => setLastSync(new Date().toISOString());
   const resync = useResync();
   const router = useRouter();
+  const { t } = useI18n();
+  // Read inside realtime callbacks, so a language switch applies at once.
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
   // Alerts already on screen when the app opened are not announced again,
   // unless they escalate (id → highest severity rank announced).
   const seenAlerts = useRef(new Map(initial.alerts.map((a) => [a.id, severityRank(a.severity)])));
@@ -160,7 +173,7 @@ export function CitizenDataProvider({
       const rank = severityRank(a.severity);
       if ((seenAlerts.current.get(a.id) ?? -1) >= rank) return;
       seenAlerts.current.set(a.id, rank);
-      announceAlert(a, () => router.push(`/citizen/alerts?alert=${a.id}`));
+      announceAlert(a, () => router.push(`/citizen/alerts?alert=${a.id}`), tRef.current);
     },
     onSubscribed: resync,
   });
@@ -226,13 +239,15 @@ export function CitizenDataProvider({
       hospitals: base.hospitals.length > 0 || base.dataMode === "live" ? base.hospitals : HOSPITALS,
       dataMode: base.dataMode,
       hydrometSyncedAt: base.hydrometSyncedAt,
+      rainForecast: base.rainForecast,
+      riverForecast: base.riverForecast,
       online,
       realtime: alerts.state === "live" && hazards.state === "live" ? "live" : alerts.state,
       location,
       session,
       demoMode,
     };
-  }, [alerts.rows, alerts.state, shelters.rows, hazards.rows, hazards.state, base.zones, base.hospitals, base.dataMode, base.hydrometSyncedAt, location, lastSync, fromCache, online, session, demoMode]);
+  }, [alerts.rows, alerts.state, shelters.rows, hazards.rows, hazards.state, base.zones, base.hospitals, base.dataMode, base.hydrometSyncedAt, base.rainForecast, base.riverForecast, location, lastSync, fromCache, online, session, demoMode]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

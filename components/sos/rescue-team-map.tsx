@@ -4,8 +4,8 @@ import { useMemo } from "react";
 import { Clock3, Navigation2, Phone, Radio, Truck } from "lucide-react";
 import { LiveMap, type MapRoute } from "@/components/map";
 import { Button } from "@/components/ui/button";
-import { formatDistance } from "@/lib/utilities/geo";
-import { formatPhone, timeAgo } from "@/lib/utilities/format";
+import { useI18n } from "@/components/i18n/i18n-provider";
+import { formatPhone } from "@/lib/utilities/format";
 import type { AssignmentStatus, Hospital, LatLng, RescueTeam, Shelter } from "@/types/domain";
 
 export type TeamLocation = {
@@ -43,6 +43,7 @@ export function RescueTeamMap({
   shelters: SafeShelter[];
   hospitals: SafeHospital[];
 }) {
+  const { t, timeAgo, distance, num } = useI18n();
   const teamPos = location ? { lat: location.latitude, lng: location.longitude } : null;
   const onScene = status === "arrived" || status === "in_progress";
 
@@ -69,7 +70,7 @@ export function RescueTeamMap({
     () => shelters.map((s) => ({ ...s, current_occupancy: s.capacity - (s.remaining_capacity ?? 0) }) as unknown as Shelter),
     [shelters],
   );
-  const routes: MapRoute[] = teamPos && !onScene ? [{ id: "team", variant: "direct", path: [teamPos, you], label: "Team → you (straight line)" }] : [];
+  const routes: MapRoute[] = teamPos && !onScene ? [{ id: "team", variant: "direct", path: [teamPos, you], label: t("sos.teamMap.route") }] : [];
   const fit = useMemo(
     () => ({
       key: `${teamPos ? "t" : "n"}:${shelters.length}`,
@@ -82,31 +83,30 @@ export function RescueTeamMap({
     <section className="overflow-hidden rounded-2xl border-2 border-info bg-card" data-testid="team-map">
       <div className="grid gap-1 bg-info-soft p-4 text-info-ink">
         <p className="label-caps flex items-center gap-1.5">
-          <Truck className="size-3.5" aria-hidden /> Where is my rescue team?
+          <Truck className="size-3.5" aria-hidden /> {t("sos.teamMap.title")}
         </p>
         {onScene ? (
-          <p className="text-lg font-bold">Team {team.call_sign} has arrived at your location. Follow the team&apos;s instructions.</p>
+          <p className="text-lg font-bold">{t("sos.teamMap.arrived", { team: team.call_sign })}</p>
         ) : location ? (
           <>
             <p className="text-lg font-bold">
-              Team {team.call_sign} is {formatDistance(location.road?.distanceM ?? location.distanceM)} away
-              {location.road ? ` by road · about ${location.road.minutes} min` : " (straight line)"}
+              {t("sos.teamMap.away", { team: team.call_sign, distance: distance(location.road?.distanceM ?? location.distanceM) })}
+              {location.road ? t("sos.teamMap.byRoad", { min: num(location.road.minutes) }) : t("sos.teamMap.straight")}
             </p>
             <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
               <span className="flex items-center gap-1">
-                <Radio className="size-3.5" aria-hidden /> Live position · updated {timeAgo(location.updatedAt)}
+                <Radio className="size-3.5" aria-hidden /> {t("sos.teamMap.updated", { ago: timeAgo(location.updatedAt) })}
               </span>
               {location.road && (
                 <span className="flex items-center gap-1">
-                  <Clock3 className="size-3.5" aria-hidden /> Estimate by road; boats or flooded roads change it
+                  <Clock3 className="size-3.5" aria-hidden /> {t("sos.teamMap.estimate")}
                 </span>
               )}
             </p>
           </>
         ) : (
           <p className="text-sm font-medium">
-            Team {team.call_sign} is assigned. Its live position isn&apos;t shared yet (the crew may report by radio). You&apos;ll see it here
-            as soon as it is.
+            {t("sos.teamMap.noPosition", { team: team.call_sign })}
           </p>
         )}
       </div>
@@ -116,7 +116,7 @@ export function RescueTeamMap({
         center={teamPos ?? you}
         zoom={14}
         userLocation={you}
-        userLabel="Your SOS location"
+        userLabel={t("sos.teamMap.you")}
         teams={mapTeams}
         shelters={mapShelters}
         hospitals={hospitals}
@@ -128,12 +128,12 @@ export function RescueTeamMap({
 
       <div className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs text-muted-foreground">
         <span className="flex items-center gap-1">
-          <Navigation2 className="size-3.5" aria-hidden /> Stay where you are and make yourself visible (cloth, torch, phone light).
+          <Navigation2 className="size-3.5" aria-hidden /> {t("sos.teamMap.stay")}
         </span>
         {team.contact_phone && (
           <Button asChild size="sm" variant="outline">
             <a href={`tel:${team.contact_phone}`}>
-              <Phone /> Call team {formatPhone(team.contact_phone)}
+              <Phone /> {t("sos.teamMap.call", { phone: formatPhone(team.contact_phone) })}
             </a>
           </Button>
         )}

@@ -31,7 +31,7 @@ describe("shouldPushAlert", () => {
 describe("alertPushPayload", () => {
   it("labels severity, shares the in-page notification tag and opens the alerts page", () => {
     expect(alertPushPayload(alert)).toEqual({
-      title: "DANGER FLOOD ALERT — Narayani above danger level",
+      title: "DANGER FLOOD ALERT · बाढी खतरा — Narayani above danger level",
       body: "Move to higher ground now.",
       tag: "alert:a1",
       url: "/citizen/alerts?alert=a1",

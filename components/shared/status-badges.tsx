@@ -1,3 +1,5 @@
+"use client";
+
 import {
   AlertOctagon,
   AlertTriangle,
@@ -8,6 +10,7 @@ import {
   Info,
   ShieldCheck,
 } from "lucide-react";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import { Badge } from "@/components/ui/badge";
 import type { RiskCategory } from "@/lib/risk-engine/flood-risk";
 import type {
@@ -19,32 +22,33 @@ import type {
   SosStatus,
   TeamStatus,
 } from "@/types/domain";
-import { ASSIGNMENT_STATUS_LABEL, SOS_STATUS_LABEL } from "@/lib/utilities/status";
+import { ASSIGNMENT_STATUS_LABEL } from "@/lib/utilities/status";
 
 type Tone = "safe" | "watch" | "high" | "danger" | "info" | "secondary" | "solidDanger";
 
-const RISK: Record<RiskCategory, { tone: Tone; label: string; Icon: typeof Info }> = {
-  safe: { tone: "safe", label: "SAFE", Icon: ShieldCheck },
-  watch: { tone: "watch", label: "WATCH", Icon: Eye },
-  high: { tone: "high", label: "HIGH", Icon: AlertTriangle },
-  danger: { tone: "danger", label: "DANGER", Icon: AlertOctagon },
+const RISK: Record<RiskCategory, { tone: Tone; Icon: typeof Info }> = {
+  safe: { tone: "safe", Icon: ShieldCheck },
+  watch: { tone: "watch", Icon: Eye },
+  high: { tone: "high", Icon: AlertTriangle },
+  danger: { tone: "danger", Icon: AlertOctagon },
 };
 
 export function RiskBadge({ category, className }: { category: RiskCategory; className?: string }) {
+  const { t } = useI18n();
   const r = RISK[category];
   return (
     <Badge variant={r.tone} className={className}>
       <r.Icon aria-hidden />
-      {r.label}
+      {t(`common.risk.${category}`)}
     </Badge>
   );
 }
 
-const ALERT: Record<AlertSeverity, { tone: Tone; label: string; Icon: typeof Info }> = {
-  info: { tone: "info", label: "INFO", Icon: Info },
-  watch: { tone: "watch", label: "WATCH", Icon: Eye },
-  high: { tone: "high", label: "HIGH", Icon: AlertTriangle },
-  danger: { tone: "danger", label: "DANGER", Icon: AlertOctagon },
+const ALERT: Record<AlertSeverity, { tone: Tone; Icon: typeof Info }> = {
+  info: { tone: "info", Icon: Info },
+  watch: { tone: "watch", Icon: Eye },
+  high: { tone: "high", Icon: AlertTriangle },
+  danger: { tone: "danger", Icon: AlertOctagon },
 };
 
 export function AlertSeverityBadge({
@@ -54,20 +58,21 @@ export function AlertSeverityBadge({
   severity: AlertSeverity;
   className?: string;
 }) {
+  const { t } = useI18n();
   const a = ALERT[severity];
   return (
     <Badge variant={a.tone} className={className}>
       <a.Icon aria-hidden />
-      {a.label}
+      {t(`common.severity.${severity}`)}
     </Badge>
   );
 }
 
-const PRIORITY: Record<PriorityLevel, { tone: Tone; label: string }> = {
-  critical: { tone: "solidDanger", label: "CRITICAL" },
-  high: { tone: "high", label: "HIGH" },
-  moderate: { tone: "watch", label: "MODERATE" },
-  low: { tone: "info", label: "LOW" },
+const PRIORITY: Record<PriorityLevel, { tone: Tone }> = {
+  critical: { tone: "solidDanger" },
+  high: { tone: "high" },
+  moderate: { tone: "watch" },
+  low: { tone: "info" },
 };
 
 export function PriorityBadge({
@@ -79,6 +84,7 @@ export function PriorityBadge({
   overridden?: boolean;
   className?: string;
 }) {
+  const { t } = useI18n();
   const p = PRIORITY[level];
   return (
     <Badge
@@ -87,7 +93,7 @@ export function PriorityBadge({
       title={overridden ? "Priority set by operator" : "Automated recommendation"}
     >
       {level === "critical" ? <AlertOctagon aria-hidden /> : <CircleDot aria-hidden />}
-      {p.label}
+      {t(`common.priority.${level}`)}
       {overridden && <span className="font-medium normal-case">· op</span>}
     </Badge>
   );
@@ -113,10 +119,11 @@ const SOS_STATUS_TONE: Record<SosStatus, Tone> = {
 };
 
 export function SosStatusBadge({ status, className }: { status: SosStatus; className?: string }) {
+  const { t } = useI18n();
   return (
     <Badge variant={SOS_STATUS_TONE[status]} className={className}>
       {status === "resolved" ? <CheckCircle2 aria-hidden /> : <CircleDot aria-hidden />}
-      {SOS_STATUS_LABEL[status]}
+      {t(`common.sosStatus.${status}`)}
     </Badge>
   );
 }
@@ -154,11 +161,11 @@ export function TeamStatusBadge({ status, className }: { status: TeamStatus; cla
   );
 }
 
-const HAZARD_SEV: Record<HazardSeverity, { tone: Tone; label: string }> = {
-  low: { tone: "info", label: "LOW" },
-  medium: { tone: "watch", label: "MEDIUM" },
-  high: { tone: "high", label: "HIGH" },
-  critical: { tone: "solidDanger", label: "CRITICAL" },
+const HAZARD_SEV: Record<HazardSeverity, { tone: Tone }> = {
+  low: { tone: "info" },
+  medium: { tone: "watch" },
+  high: { tone: "high" },
+  critical: { tone: "solidDanger" },
 };
 
 export function HazardSeverityBadge({
@@ -168,35 +175,38 @@ export function HazardSeverityBadge({
   severity: HazardSeverity;
   className?: string;
 }) {
+  const { t } = useI18n();
   return (
     <Badge variant={HAZARD_SEV[severity].tone} className={className}>
       <AlertTriangle aria-hidden />
-      {HAZARD_SEV[severity].label}
+      {t(`common.hazardSeverity.${severity}`)}
     </Badge>
   );
 }
 
-const SAFETY: Record<SafetyStatus, { tone: Tone; label: string }> = {
-  unknown: { tone: "secondary", label: "NOT SET" },
-  safe: { tone: "safe", label: "SAFE" },
-  evacuated: { tone: "info", label: "EVACUATED" },
-  need_help: { tone: "solidDanger", label: "NEED HELP" },
+const SAFETY: Record<SafetyStatus, { tone: Tone }> = {
+  unknown: { tone: "secondary" },
+  safe: { tone: "safe" },
+  evacuated: { tone: "info" },
+  need_help: { tone: "solidDanger" },
 };
 
 export function SafetyStatusBadge({ status, className }: { status: SafetyStatus; className?: string }) {
+  const { t } = useI18n();
   return (
     <Badge variant={SAFETY[status].tone} className={className}>
       <CircleDot aria-hidden />
-      {SAFETY[status].label}
+      {t(`common.safety.${status}`)}
     </Badge>
   );
 }
 
-export function DemoBadge({ className, label = "DEMO DATA" }: { className?: string; label?: string }) {
+export function DemoBadge({ className, label }: { className?: string; label?: string }) {
+  const { t } = useI18n();
   return (
-    <Badge variant="demo" className={className} title="Simulated data for the hackathon demo">
+    <Badge variant="demo" className={className} title={t("common.simulation.demoTitle")}>
       <FlaskConical aria-hidden />
-      {label}
+      {label ?? t("common.simulation.demoData")}
     </Badge>
   );
 }

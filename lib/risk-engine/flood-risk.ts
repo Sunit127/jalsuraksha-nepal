@@ -66,8 +66,13 @@ export type RiskFactor = {
   weight: number;
   /** Points added to the score (normalized × weight, rounded). */
   contribution: number;
-  /** Plain-language description of the observed input. */
+  /** Plain-language description of the observed input (English). */
   detail: string;
+  /**
+   * The same description as a message key plus values, so the citizen app
+   * can show it in the reader's language (see lib/i18n, "risk.detail.*").
+   */
+  detailMessage?: { key: string; vars: Record<string, string | number> };
 };
 
 export type FloodRiskResult = {
@@ -149,6 +154,13 @@ export function calculateFloodRisk(
   const riverSuffix = input.riverSource ? ` · ${input.riverSource}` : "";
   const rainSuffix = input.rainfallSource ? ` · ${input.rainfallSource}` : "";
 
+  const riverLevel = input.riverLevelM.toFixed(1);
+  const riverStateKey =
+    input.riverLevelM >= input.dangerLevelM ? "stateDanger" : input.riverLevelM >= input.warningLevelM ? "stateWarning" : "stateBelow";
+  const elevationKey =
+    input.elevationVulnerability >= 0.7 ? "lowLying" : input.elevationVulnerability >= 0.4 ? "moderate" : "highGround";
+  const roadsPct = Math.round(input.roadAccessReduction * 100);
+
   const raw: Omit<RiskFactor, "contribution">[] = [
     {
       key: "river",
@@ -158,8 +170,30 @@ export function calculateFloodRisk(
       detail: !riverAvailable
         ? `No recent gauge reading — river level not included${riverSuffix}`
         : input.dangerLevelEstimated
-          ? `${input.riverLevelM.toFixed(1)} m — ${input.riverLevelM >= input.warningLevelM ? "above" : "below"} warning level ${input.warningLevelM.toFixed(1)} m (no official danger level; full weight at warning)${riverSuffix}`
-          : `${input.riverLevelM.toFixed(1)} m — ${riverState} (${riverPct}% of danger level ${input.dangerLevelM.toFixed(1)} m)${riverSuffix}`,
+          ? `${riverLevel} m — ${input.riverLevelM >= input.warningLevelM ? "above" : "below"} warning level ${input.warningLevelM.toFixed(1)} m (no official danger level; full weight at warning)${riverSuffix}`
+          : `${riverLevel} m — ${riverState} (${riverPct}% of danger level ${input.dangerLevelM.toFixed(1)} m)${riverSuffix}`,
+      detailMessage: !riverAvailable
+        ? { key: "riverNone", vars: { source: input.riverSource ?? "" } }
+        : input.dangerLevelEstimated
+          ? {
+              key: "riverEstimated",
+              vars: {
+                level: riverLevel,
+                state: input.riverLevelM >= input.warningLevelM ? "above" : "below",
+                warning: input.warningLevelM.toFixed(1),
+                source: input.riverSource ?? "",
+              },
+            }
+          : {
+              key: "river",
+              vars: {
+                level: riverLevel,
+                state: riverStateKey,
+                pct: riverPct,
+                danger: input.dangerLevelM.toFixed(1),
+                source: input.riverSource ?? "",
+              },
+            },
     },
     {
       key: "rainfall",
@@ -169,6 +203,9 @@ export function calculateFloodRisk(
       detail: rainfallAvailable
         ? `${Math.round(input.rainfallMm24h)} mm in the last 24 h${rainSuffix}`
         : `No recent rainfall reading — not included${rainSuffix}`,
+      detailMessage: rainfallAvailable
+        ? { key: "rain", vars: { mm: Math.round(input.rainfallMm24h), source: input.rainfallSource ?? "" } }
+        : { key: "rainNone", vars: { source: input.rainfallSource ?? "" } },
     },
     {
       key: "proximity",
@@ -179,6 +216,10 @@ export function calculateFloodRisk(
         input.distanceToRiverM >= 1000
           ? `${(input.distanceToRiverM / 1000).toFixed(1)} km from the river bank`
           : `${Math.round(input.distanceToRiverM)} m from the river bank`,
+      detailMessage:
+        input.distanceToRiverM >= 1000
+          ? { key: "km", vars: { km: (input.distanceToRiverM / 1000).toFixed(1) } }
+          : { key: "m", vars: { m: Math.round(input.distanceToRiverM) } },
     },
     {
       key: "elevation",
@@ -186,11 +227,12 @@ export function calculateFloodRisk(
       normalized: clamp01(input.elevationVulnerability),
       weight: w.elevation,
       detail:
-        input.elevationVulnerability >= 0.7
+        elevationKey === "lowLying"
           ? "Low-lying, historically inundated"
-          : input.elevationVulnerability >= 0.4
+          : elevationKey === "moderate"
             ? "Moderately low terrain"
             : "Relatively high ground",
+      detailMessage: { key: elevationKey, vars: {} },
     },
     {
       key: "reports",
@@ -198,16 +240,15 @@ export function calculateFloodRisk(
       normalized: normalizeReports(input.communityReports),
       weight: w.reports,
       detail: `${input.communityReports} open report${input.communityReports === 1 ? "" : "s"} nearby`,
+      detailMessage: { key: "reports", vars: { count: input.communityReports } },
     },
     {
       key: "roads",
       label: "Road access reduced",
       normalized: clamp01(input.roadAccessReduction),
       weight: w.roads,
-      detail:
-        input.roadAccessReduction <= 0
-          ? "All access roads open"
-          : `${Math.round(input.roadAccessReduction * 100)}% of access routes affected`,
+      detail: input.roadAccessReduction <= 0 ? "All access roads open" : `${roadsPct}% of access routes affected`,
+      detailMessage: input.roadAccessReduction <= 0 ? { key: "roadsOpen", vars: {} } : { key: "roadsAffected", vars: { pct: roadsPct } },
     },
   ];
 

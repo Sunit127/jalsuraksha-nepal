@@ -9,7 +9,7 @@ import { clientIp, rateLimit } from "@/lib/utilities/rate-limit";
  * the browser that sent it). Includes anonymous guest sessions.
  */
 export async function GET(request: NextRequest) {
-  const limit = rateLimit(`sos-mine:${clientIp(request.headers)}`, 60, 60_000);
+  const limit = await rateLimit(`sos-mine:${clientIp(request.headers)}`, 60, 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Too many requests." }, { status: 429 });
 
   const session = await getSessionContext();

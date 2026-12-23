@@ -21,7 +21,8 @@ import {
   stopAlarm,
   unlockAlarmSound,
 } from "@/lib/utilities/alarm-sound";
-import { formatClock, timeAgo } from "@/lib/utilities/format";
+import { useI18n } from "@/components/i18n/i18n-provider";
+import { formatClock } from "@/lib/utilities/format";
 import { cn } from "@/lib/utils";
 import type { Alert } from "@/types/domain";
 
@@ -46,12 +47,12 @@ function canVibrate(): boolean {
  * sound and vibrate with no tap needed. Same tag as the push, so the two
  * replace each other instead of stacking.
  */
-function notifyInstead(alert: Alert) {
+function notifyInstead(alert: Alert, title: string) {
   if (!("Notification" in window) || Notification.permission !== "granted" || !("serviceWorker" in navigator)) return;
   void navigator.serviceWorker
     .getRegistration("/")
     .then((reg) =>
-      reg?.showNotification(`${alert.severity.toUpperCase()} FLOOD ALERT — ${alert.title}`, {
+      reg?.showNotification(title, {
         body: alert.description.length > 180 ? `${alert.description.slice(0, 180)}…` : alert.description,
         tag: `alert:${alert.id}`,
         requireInteraction: true,
@@ -92,6 +93,7 @@ function openedAlertId(): string | null {
  */
 export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: boolean }) {
   const [acks, setAcks] = useState<AlarmAcks | null>(null);
+  const { t, timeAgo, num } = useI18n();
   const [soundOn, setSoundOn] = useState(false);
   const [unlocked, setUnlocked] = useState(true);
   const [silenced, setSilenced] = useState<string | null>(null);
@@ -142,7 +144,8 @@ export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: 
   const ringKey = current ? `${current.id}:${current.severity}` : null;
   const urgent = current?.severity === "danger" || current?.severity === "high";
   const escalated = Boolean(current && acks && acks[current.id] !== undefined);
-  const title = current ? `${current.severity.toUpperCase()} ALERT — ${current.title}` : "";
+  const severityName = current ? t(`common.severity.${current.severity}`) : "";
+  const title = current ? t("alerts.notificationTitle", { severity: severityName, title: current.title }) : "";
   const body = current?.description ?? "";
   useEffect(() => {
     currentRef.current = current;
@@ -161,7 +164,7 @@ export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: 
         setSoundOn(on);
         if (!on && !notified && currentRef.current) {
           notified = true;
-          notifyInstead(currentRef.current);
+          notifyInstead(currentRef.current, title);
         }
       });
     };
@@ -202,7 +205,7 @@ export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: 
         className="fixed inset-x-0 bottom-20 z-50 mx-auto flex w-fit items-center gap-2 rounded-full bg-danger px-4 py-2 text-xs font-bold text-white shadow-lg"
         data-testid="enable-siren"
       >
-        <Volume2 className="size-4" aria-hidden /> Tap to enable flood alert siren
+        <Volume2 className="size-4" aria-hidden /> {t("alerts.alarm.enableSiren")}
       </button>
     );
   }
@@ -231,7 +234,7 @@ export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: 
           <BellRing className="size-8 shrink-0 animate-bounce" aria-hidden />
           <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-widest">
-              {escalated ? `Raised to ${current.severity}` : `${current.severity} alert`}
+              {escalated ? t("alerts.alarm.raised", { severity: severityName }) : t("alerts.alarm.kind", { severity: severityName })}
             </p>
             <h2 id="alert-alarm-title" className="text-lg font-extrabold leading-tight">
               {current.title}
@@ -244,16 +247,16 @@ export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: 
           </p>
           <p className="text-xs text-muted-foreground">
             {area && `${area} · `}
-            {current.source} · {formatClock(current.created_at)} NPT ({timeAgo(current.created_at)})
+            {current.source} · {num(formatClock(current.created_at))} {t("common.npt")} ({timeAgo(current.created_at)})
           </p>
           {!soundOn &&
             (silenced === ringKey ? (
               <p className="flex items-center gap-1.5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-                <VolumeX className="size-4 shrink-0" aria-hidden /> Siren silenced. Read the alert and close it below.
+                <VolumeX className="size-4 shrink-0" aria-hidden /> {t("alerts.alarm.silenced")}
               </p>
             ) : (
               <p className="flex items-center gap-1.5 rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-                <Volume2 className="size-4 shrink-0" aria-hidden /> Tap anywhere to sound the siren. Turn your volume up.
+                <Volume2 className="size-4 shrink-0" aria-hidden /> {t("alerts.alarm.tapToSound")}
               </p>
             ))}
           <button
@@ -262,13 +265,13 @@ export function AlertAlarm({ alerts, ready = true }: { alerts: Alert[]; ready?: 
             onClick={close}
             className="h-12 rounded-xl bg-foreground text-base font-bold text-background active:scale-[.98]"
           >
-            I have read this — stop alarm
+            {t("alerts.alarm.stop")}
           </button>
           <div className="flex items-center justify-between text-xs">
             <Link href="/citizen/alerts" onClick={close} className="font-semibold text-primary">
-              View all alerts
+              {t("alerts.alarm.viewAll")}
             </Link>
-            {pending.length > 1 && <span className="text-muted-foreground">{pending.length - 1} more alert(s)</span>}
+            {pending.length > 1 && <span className="text-muted-foreground">{t("alerts.alarm.more", { count: pending.length - 1 })}</span>}
           </div>
         </div>
       </div>

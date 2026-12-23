@@ -39,10 +39,16 @@ export function shouldPushAlert(alert: PushableAlert, dataMode: "live" | "simula
   return dataMode === "simulation" || alert.source_type !== "simulated";
 }
 
+/**
+ * Nepali word for each level. The server does not know each phone's language,
+ * so lock-screen titles carry both: "DANGER · खतरा — …".
+ */
+const SEVERITY_NE: Record<Alert["severity"], string> = { info: "जानकारी", watch: "सतर्क", high: "उच्च", danger: "खतरा" };
+
 export function alertPushPayload(alert: PushableAlert): AlertPushPayload {
   const body = alert.description.length > 180 ? `${alert.description.slice(0, 180)}…` : alert.description;
   return {
-    title: `${alert.severity.toUpperCase()} FLOOD ALERT — ${alert.title}`,
+    title: `${alert.severity.toUpperCase()} FLOOD ALERT · बाढी ${SEVERITY_NE[alert.severity]} — ${alert.title}`,
     body,
     // Same tag as the in-page notification, so the two replace each other.
     tag: `alert:${alert.id}`,

@@ -23,15 +23,17 @@ import { useCitizenData } from "@/components/shared/citizen-data";
 import { LocationChip } from "@/components/shared/location-chip";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ROUTE_DISCLAIMER, findSafeRoute, type RouteResult } from "@/lib/routing/safe-route";
-import { HAZARD_TYPE_LABEL } from "@/lib/utilities/format";
-import { formatDistance } from "@/lib/utilities/geo";
+import { useI18n } from "@/components/i18n/i18n-provider";
+import { findSafeRoute, type RouteResult } from "@/lib/routing/safe-route";
 import { cn } from "@/lib/utils";
+import type { HazardType } from "@/types/domain";
 
 export function SafeRouteView() {
   const router = useRouter();
   const params = useSearchParams();
   const { location, shelters, hazards, zones, demoMode, hospitals, dataMode } = useCitizenData();
+  const { t, distance, locale } = useI18n();
+  const hazardName = (type: HazardType) => t(`common.hazardType.${type}`);
   const shelterId = params.get("shelter");
   const avoidId = params.get("avoid");
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -120,7 +122,7 @@ export function SafeRouteView() {
         body: JSON.stringify({ action }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) toast.error(json.error ?? "Demo action failed");
+      if (!res.ok) toast.error(json.error ?? t("places.route.demoFailed"));
     } finally {
       setDemoBusy(false);
     }
@@ -129,9 +131,9 @@ export function SafeRouteView() {
   const routes: MapRoute[] = [];
   if (result?.status === "ok") {
     if (result.blockedBaseline) {
-      routes.push({ id: "blocked", variant: "blocked", path: result.blockedBaseline.path, label: "Normal route — blocked" });
+      routes.push({ id: "blocked", variant: "blocked", path: result.blockedBaseline.path, label: t("places.route.blockedLine") });
     }
-    routes.push({ id: "safe", variant: "safe", path: result.path, label: "Safe route" });
+    routes.push({ id: "safe", variant: "safe", path: result.path, label: t("places.route.safeLine") });
   }
 
   const fit = useMemo(
@@ -174,11 +176,11 @@ export function SafeRouteView() {
           >
             <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
             <div className="text-sm">
-              <p className="font-bold tracking-wide">ROUTE UPDATED</p>
-              <p>Hazard detected ahead. Alternative route selected.</p>
+              <p className="font-bold tracking-wide">{t("places.route.updated")}</p>
+              <p>{t("places.route.updatedBody")}</p>
             </div>
             <button type="button" onClick={() => setUpdatedAt(null)} className="ml-auto cursor-pointer text-xs font-semibold underline">
-              OK
+              {t("places.route.ok")}
             </button>
           </div>
         )}
@@ -187,41 +189,49 @@ export function SafeRouteView() {
       <section className="max-h-[52%] overflow-y-auto rounded-t-2xl border-t bg-card px-4 pt-4 pb-24 shadow-[0_-8px_24px_-12px_rgb(15_23_42/.25)]">
         {!location.location ? (
           <div className="grid gap-2 text-sm">
-            <p className="font-semibold">Waiting for your location…</p>
-            <p className="text-muted-foreground">Allow location access to calculate a route, or pick a shelter from the list.</p>
-            <Button asChild variant="outline"><Link href="/citizen/shelters">See shelters</Link></Button>
+            <p className="font-semibold">{t("places.route.waiting")}</p>
+            <p className="text-muted-foreground">{t("places.route.waitingHint")}</p>
+            <Button asChild variant="outline"><Link href="/citizen/shelters">{t("places.route.seeShelters")}</Link></Button>
           </div>
         ) : !result ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Calculating a safe route on real roads…</p>
+          <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> {t("places.route.calculating")}</p>
         ) : result.status !== "ok" ? (
           <div className="grid gap-3">
             <div className="flex items-start gap-3 rounded-xl bg-danger-soft p-3 text-danger-ink">
               <AlertOctagon className="mt-0.5 size-5 shrink-0" aria-hidden />
               <div className="text-sm">
-                <p className="font-bold">{result.status === "no_route" ? "ROUTE UNAVAILABLE" : result.status === "no_shelter" ? "NO SHELTER AVAILABLE" : "OUTSIDE MAPPED AREA"}</p>
-                <p>{result.message}</p>
+                <p className="font-bold">{result.status === "no_route" ? t("places.route.unavailable") : result.status === "no_shelter" ? t("places.route.noShelterTitle") : t("places.route.outside")}</p>
+                <p>
+                  {locale === "en"
+                    ? result.message
+                    : result.status === "no_route"
+                      ? t("places.route.msgNoRoute")
+                      : result.status === "no_shelter"
+                        ? t(shelterId ? "places.route.msgShelterFull" : "places.route.msgNoShelter")
+                        : t("places.route.msgOutside")}
+                </p>
                 {result.status === "no_route" && result.blockedBy.length > 0 && (
-                  <p className="mt-1 text-xs">Blocked by: {result.blockedBy.map((h) => `${HAZARD_TYPE_LABEL[h.type]} (${h.location_name ?? "reported"})`).join(", ")}</p>
+                  <p className="mt-1 text-xs">{t("places.route.blockedBy", { list: result.blockedBy.map((h) => `${hazardName(h.type)} (${h.location_name ?? t("places.route.reported")})`).join(", ") })}</p>
                 )}
               </div>
             </div>
-            <Button asChild variant="destructive" size="lg"><Link href="/citizen/sos"><Siren /> Send SOS</Link></Button>
-            {shelterId && <Button variant="outline" onClick={() => router.replace("/citizen/route")}>Try nearest available shelter</Button>}
+            <Button asChild variant="destructive" size="lg"><Link href="/citizen/sos"><Siren /> {t("places.route.sendSos")}</Link></Button>
+            {shelterId && <Button variant="outline" onClick={() => router.replace("/citizen/route")}>{t("places.route.tryNearest")}</Button>}
           </div>
         ) : (
           <div className="grid gap-3">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="label-caps text-safe-ink">Safe route to</p>
+                <p className="label-caps text-safe-ink">{t("places.route.to")}</p>
                 <h1 className="text-lg font-bold leading-tight">{result.shelter.name}</h1>
                 <p className="text-xs text-muted-foreground">
-                  {result.shelter.remaining_capacity} spaces available · {result.shelter.current_occupancy}/{result.shelter.capacity}
+                  {t("places.route.spaces", { count: result.shelter.remaining_capacity ?? 0, occupancy: `${result.shelter.current_occupancy}/${result.shelter.capacity}` })}
                 </p>
               </div>
               <div className="shrink-0 text-right">
-                <p className="text-xl font-bold tabular">{formatDistance(result.distanceM)}</p>
+                <p className="text-xl font-bold tabular">{distance(result.distanceM)}</p>
                 <p className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                  <Footprints className="size-3.5" aria-hidden /><Clock3 className="size-3.5" aria-hidden /> ~{result.walkingMinutes} min walk
+                  <Footprints className="size-3.5" aria-hidden /><Clock3 className="size-3.5" aria-hidden /> {t("places.route.walk", { min: result.walkingMinutes })}
                 </p>
               </div>
             </div>
@@ -230,14 +240,22 @@ export function SafeRouteView() {
               <div className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger-soft p-3 text-sm text-danger-ink" data-testid="route-blocked-note">
                 <Construction className="mt-0.5 size-4 shrink-0" aria-hidden />
                 <p>
-                  <span className="font-semibold">Normal route unavailable</span> — blocked by{" "}
-                  {result.blockedBaseline.blockedBy.map((h) => `${HAZARD_TYPE_LABEL[h.type].toLowerCase()} at ${h.location_name ?? "reported location"}`).join(", ")}.
-                  Showing a safer alternative (red dashed line = blocked).
+                  <span className="font-semibold">{t("places.route.normalUnavailable")}</span>{" "}
+                  {t("places.route.blockedNote", {
+                    list: result.blockedBaseline.blockedBy
+                      .map((h) =>
+                        t("places.route.at", {
+                          hazard: locale === "en" ? hazardName(h.type).toLowerCase() : hazardName(h.type),
+                          place: h.location_name ?? t("places.route.reportedLocation"),
+                        }),
+                      )
+                      .join(", "),
+                  })}
                 </p>
               </div>
             )}
 
-            <ol className="flex flex-wrap items-center gap-1 text-xs" aria-label="Route via">
+            <ol className="flex flex-wrap items-center gap-1 text-xs" aria-label={t("places.route.via")}>
               {result.waypoints.map((w, i) => (
                 <li key={`${w}-${i}`} className="flex items-center gap-1">
                   <span className="rounded-md bg-muted px-2 py-1 font-medium">{w}</span>
@@ -249,7 +267,7 @@ export function SafeRouteView() {
             {result.cautions.length > 0 && (
               <p className="flex items-start gap-2 rounded-lg bg-watch-soft p-2 text-xs text-watch-ink">
                 <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                Caution on route: {result.cautions.map((h) => `${HAZARD_TYPE_LABEL[h.type]} (${h.severity})`).join(", ")}.
+                {t("places.route.caution", { list: result.cautions.map((h) => `${hazardName(h.type)} (${t(`common.hazardSeverity.${h.severity}`)})`).join(", ") })}
               </p>
             )}
 
@@ -260,37 +278,37 @@ export function SafeRouteView() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  <Navigation /> START NAVIGATION
+                  <Navigation /> {t("places.route.start")}
                 </a>
               </Button>
-              <Button variant="outline" size="lg" aria-label="Recalculate route" onClick={() => { router.refresh(); toast.info("Route recalculated with the latest reports."); }}>
+              <Button variant="outline" size="lg" aria-label={t("places.route.recalculate")} onClick={() => { router.refresh(); toast.info(t("places.route.recalculated")); }}>
                 <RefreshCcw />
               </Button>
             </div>
 
             <Select value={shelterId ?? "nearest"} onValueChange={(v) => router.replace(v === "nearest" ? "/citizen/route" : `/citizen/route?shelter=${v}`)}>
-              <SelectTrigger aria-label="Destination shelter"><SelectValue /></SelectTrigger>
+              <SelectTrigger aria-label={t("places.route.destination")}><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="nearest">Nearest shelter with space (recommended)</SelectItem>
-                {openShelters.map((s) => <SelectItem key={s.id} value={s.id}>{s.name} · {s.remaining_capacity} spaces</SelectItem>)}
+                <SelectItem value="nearest">{t("places.route.nearestOption")}</SelectItem>
+                {openShelters.map((s) => <SelectItem key={s.id} value={s.id}>{t("places.route.spacesShort", { name: s.name, count: s.remaining_capacity ?? 0 })}</SelectItem>)}
               </SelectContent>
             </Select>
 
-            {avoidId && <p className="text-xs text-muted-foreground">Avoiding the hazard you selected on the map.</p>}
+            {avoidId && <p className="text-xs text-muted-foreground">{t("places.route.avoiding")}</p>}
 
             <p className="flex gap-2 rounded-lg bg-muted p-2 text-xs text-muted-foreground">
-              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden /> {ROUTE_DISCLAIMER}{" "}
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden /> {t("places.route.disclaimer")}{" "}
               {usingRealRoads
-                ? "Route on real roads (OpenStreetMap), going around reported blocking hazards."
+                ? t("places.route.realRoads")
                 : dataMode === "simulation"
-                  ? "Demo road network (simulation)."
-                  : "Approximate route: real-road routing is unavailable right now, so this uses the simplified offline network around Bharatpur."}{" "}
-              The external navigation link uses OpenStreetMap routing, which does not know about reported hazards.
+                  ? t("places.route.demoRoads")
+                  : t("places.route.approx")}{" "}
+              {t("places.route.external")}
             </p>
 
             {demoMode && (
               <div className="grid gap-2 rounded-xl border border-dashed p-3">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground"><FlaskConical className="size-3.5" aria-hidden /> Presentation controls</p>
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground"><FlaskConical className="size-3.5" aria-hidden /> {t("places.route.presentation")}</p>
                 <Button
                   variant="outline"
                   size="sm"
@@ -300,7 +318,7 @@ export function SafeRouteView() {
                   data-testid="demo-bridge-toggle"
                 >
                   {demoBusy && <Loader2 className="animate-spin" />}
-                  {bridgeBlocked ? "Clear bridge hazard" : "Simulate: Riverside Link Bridge floods"}
+                  {bridgeBlocked ? t("places.route.clearBridge") : t("places.route.floodBridge")}
                 </Button>
               </div>
             )}

@@ -10,6 +10,7 @@ import {
   refreshPushSubscription,
   type PushState,
 } from "@/lib/utilities/push-alerts";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 
 /**
@@ -20,6 +21,7 @@ import { cn } from "@/lib/utils";
 export function PushAlertsToggle({ variant, className }: { variant: "card" | "inline"; className?: string }) {
   const [state, setState] = useState<PushState | null>(null);
   const [busy, setBusy] = useState(false);
+  const { t } = useI18n();
 
   useEffect(() => {
     let alive = true;
@@ -39,11 +41,11 @@ export function PushAlertsToggle({ variant, className }: { variant: "card" | "in
     try {
       const next = await enablePushAlerts();
       setState(next);
-      if (next === "on") toast.success("Lock-screen flood alerts are on for this phone.");
-      else if (next === "denied") toast.error("Notifications are blocked. Allow them for this site in your browser settings.");
-      else if (next === "off") toast.error("Could not turn on alerts. Please try again.");
+      if (next === "on") toast.success(t("alerts.push.on"));
+      else if (next === "denied") toast.error(t("alerts.push.blocked"));
+      else if (next === "off") toast.error(t("alerts.push.failed"));
     } catch {
-      toast.error("Could not turn on alerts. Please try again.");
+      toast.error(t("alerts.push.failed"));
     } finally {
       setBusy(false);
     }
@@ -64,19 +66,18 @@ export function PushAlertsToggle({ variant, className }: { variant: "card" | "in
         data-testid="push-card"
       >
         <p className="flex items-center gap-2 font-bold">
-          <BellRing className="size-5 shrink-0" aria-hidden /> Get flood alerts even when your phone is locked
+          <BellRing className="size-5 shrink-0" aria-hidden /> {t("alerts.push.cardTitle")}
         </p>
         {state === "needs-install" ? (
           <p className="mt-1 flex items-start gap-1.5 text-sm">
             <Smartphone className="mt-0.5 size-4 shrink-0" aria-hidden />
-            On iPhone: tap Share, then &quot;Add to Home Screen&quot;. Open JalSuraksha from the Home Screen and turn
-            alerts on there.
+            {t("alerts.push.iphoneInstall")}
           </p>
         ) : state === "denied" ? (
-          <p className="mt-1 text-sm">Notifications are blocked. Allow them for this site in your browser settings.</p>
+          <p className="mt-1 text-sm">{t("alerts.push.blocked")}</p>
         ) : (
           <>
-            <p className="mt-1 text-sm">The control centre&apos;s warnings will sound and vibrate on your lock screen.</p>
+            <p className="mt-1 text-sm">{t("alerts.push.explain")}</p>
             <button
               type="button"
               onClick={() => void turnOn()}
@@ -84,7 +85,7 @@ export function PushAlertsToggle({ variant, className }: { variant: "card" | "in
               className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-danger font-bold text-white disabled:opacity-70"
             >
               {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <BellRing className="size-4" aria-hidden />}
-              Turn on lock-screen alerts
+              {t("alerts.push.turnOn")}
             </button>
           </>
         )}
@@ -97,24 +98,24 @@ export function PushAlertsToggle({ variant, className }: { variant: "card" | "in
       {state === "on" ? (
         <>
           <span className="flex items-center gap-1.5 text-muted-foreground">
-            <BellRing className="size-3.5 shrink-0" aria-hidden /> Lock-screen flood alerts are on for this phone.
+            <BellRing className="size-3.5 shrink-0" aria-hidden /> {t("alerts.push.on")}
           </span>
           <button type="button" onClick={() => void turnOff()} disabled={busy} className="font-semibold text-primary">
-            Turn off
+            {t("alerts.push.turnOff")}
           </button>
         </>
       ) : state === "denied" ? (
         <span className="flex items-center gap-1.5 text-muted-foreground">
-          <BellOff className="size-3.5 shrink-0" aria-hidden /> Notifications are blocked — allow them for this site in your browser settings.
+          <BellOff className="size-3.5 shrink-0" aria-hidden /> {t("alerts.push.blockedInline")}
         </span>
       ) : state === "needs-install" ? (
         <span className="flex items-center gap-1.5 text-muted-foreground">
-          <Smartphone className="size-3.5 shrink-0" aria-hidden /> For lock-screen alerts on iPhone, add JalSuraksha to your Home Screen first.
+          <Smartphone className="size-3.5 shrink-0" aria-hidden /> {t("alerts.push.iphoneInline")}
         </span>
       ) : (
         <button type="button" onClick={() => void turnOn()} disabled={busy} className="flex items-center gap-1.5 font-semibold text-primary">
           {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <BellRing className="size-3.5" aria-hidden />}
-          Turn on lock-screen flood alerts for this phone
+          {t("alerts.push.turnOnInline")}
         </button>
       )}
     </div>

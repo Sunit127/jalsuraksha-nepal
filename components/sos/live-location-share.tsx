@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { MapPin, MapPinOff, Pause, Play, Smartphone, WifiOff } from "lucide-react";
 import { isNativeApp, startNativeTracking } from "@/lib/native/app";
 import { haversineMeters } from "@/lib/utilities/geo";
-import { formatClock, timeAgo } from "@/lib/utilities/format";
+import { useI18n } from "@/components/i18n/i18n-provider";
+import { formatClock } from "@/lib/utilities/format";
 import {
   clearPendingFix,
   keepScreenOn,
@@ -35,6 +36,7 @@ type ShareState = "starting" | "sharing" | "offline" | "denied" | "unavailable";
  */
 export function LiveLocationShare({ reference, token }: { reference: string; token: string }) {
   const [state, setState] = useState<ShareState>("starting");
+  const { t, timeAgo, num } = useI18n();
   const [sentAt, setSentAt] = useState<string | null>(null);
   const [recordedAt, setRecordedAt] = useState<string | null>(null);
   const [paused, setPaused] = useState(false);
@@ -202,16 +204,18 @@ export function LiveLocationShare({ reference, token }: { reference: string; tok
             <MapPinOff className="size-4 shrink-0" aria-hidden />
           )}
           {paused
-            ? "Live location paused — the control centre sees your last position."
+            ? t("sos.live.paused")
             : state === "sharing"
-              ? `Sharing your live location with the control centre${sentAt ? ` · updated ${timeAgo(sentAt)}` : ""}`
+              ? `${t("sos.live.sharing")}${sentAt ? t("sos.live.updated", { ago: timeAgo(sentAt) }) : ""}`
               : state === "offline"
-                ? `No connection — still recording your GPS${recordedAt ? ` (last fix ${formatClock(recordedAt)})` : ""}. It is sent automatically when you get signal.`
+                ? recordedAt
+                  ? t("sos.live.offlineSince", { time: num(formatClock(recordedAt)) })
+                  : t("sos.live.offline")
                 : state === "starting"
-                  ? "Starting live location…"
+                  ? t("sos.live.starting")
                   : state === "denied"
-                    ? "Location permission denied — the control centre sees the position you sent."
-                    : "Live location unavailable — the control centre sees the position you sent."}
+                    ? t("sos.live.denied")
+                    : t("sos.live.unavailable")}
         </span>
         {(state === "sharing" || state === "starting" || state === "offline" || paused) && (
           <button
@@ -220,7 +224,7 @@ export function LiveLocationShare({ reference, token }: { reference: string; tok
             className="flex items-center gap-1 rounded-md px-2 py-1 font-semibold hover:bg-black/5"
           >
             {paused ? <Play className="size-3.5" aria-hidden /> : <Pause className="size-3.5" aria-hidden />}
-            {paused ? "Resume" : "Pause"}
+            {paused ? t("sos.live.resume") : t("sos.live.pause")}
           </button>
         )}
       </div>
@@ -228,10 +232,10 @@ export function LiveLocationShare({ reference, token }: { reference: string; tok
         <span className="flex items-center gap-1.5 opacity-80">
           <Smartphone className="size-3.5 shrink-0" aria-hidden />
           {native
-            ? "Location keeps updating even with the phone locked. Closing the notification or the app stops it."
+            ? t("sos.live.native")
             : screenOn
-            ? "Screen kept on so your location keeps updating. Keep this page open."
-            : "Keep this page open and the screen on — phones stop location updates when locked."}
+              ? t("sos.live.screenOn")
+              : t("sos.live.keepOpen")}
         </span>
       )}
     </div>

@@ -12,6 +12,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import { DEMO_REGION } from "@/lib/demo/scenario";
 import type { LatLng } from "@/types/domain";
 import { LiveMap } from "./index";
@@ -31,6 +32,7 @@ export function LocationPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [point, setPoint] = useState<LatLng | null>(null);
+  const { t } = useI18n();
 
   return (
     <Dialog
@@ -43,15 +45,15 @@ export function LocationPicker({
       <DialogTrigger asChild>
         {trigger ?? (
           <Button type="button" variant="outline" size="sm">
-            <MapPinned /> Set on map
+            <MapPinned /> {t("places.map.setOnMap")}
           </Button>
         )}
       </DialogTrigger>
       <DialogContent className="max-w-lg gap-3 p-4">
         <DialogHeader>
-          <DialogTitle>Where are you?</DialogTitle>
+          <DialogTitle>{t("places.map.pickTitle")}</DialogTitle>
           <DialogDescription>
-            Tap your position on the map. Zoom in to be as precise as you can — responders will treat it as approximate and call to confirm.
+            {t("places.map.pickBody")}
           </DialogDescription>
         </DialogHeader>
         <LiveMap
@@ -64,11 +66,11 @@ export function LocationPicker({
           pickedPoint={point}
         />
         <p className="text-xs text-muted-foreground" aria-live="polite">
-          {point ? `Selected: ${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}` : "No position selected yet."}
+          {point ? t("places.map.picked", { lat: point.lat.toFixed(5), lng: point.lng.toFixed(5) }) : t("places.map.notPicked")}
         </p>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-            Cancel
+            {t("places.map.cancel")}
           </Button>
           <Button
             type="button"
@@ -78,7 +80,7 @@ export function LocationPicker({
               setOpen(false);
             }}
           >
-            <Check /> Use this location
+            <Check /> {t("places.map.usePoint")}
           </Button>
         </DialogFooter>
       </DialogContent>

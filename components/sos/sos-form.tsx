@@ -28,7 +28,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { DEMO_SOS_INPUT, EMERGENCY_CONTACTS } from "@/lib/demo/scenario";
-import { SITUATION_LABEL, type SosSituationKey } from "@/lib/risk-engine/sos-priority";
+import type { SosSituationKey } from "@/lib/risk-engine/sos-priority";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { readSavedPhone, rememberSos, savePhone, tokenForRef } from "@/lib/utilities/my-sos";
 import { RequestTimeoutError, fetchWithTimeout } from "@/lib/utilities/fetch-timeout";
@@ -43,13 +44,13 @@ import {
 } from "@/lib/validation/schemas";
 import { CounterField } from "./counter-field";
 
-const SITUATIONS: { key: SosSituationKey; icon: typeof Siren; hint: string }[] = [
-  { key: "water_rising", icon: TrendingUp, hint: "Level going up fast" },
-  { key: "trapped", icon: Lock, hint: "Cannot leave safely" },
-  { key: "medical", icon: HeartPulse, hint: "Someone needs medical help" },
-  { key: "water_entering", icon: House, hint: "Water coming inside" },
-  { key: "safe_temporarily", icon: ShieldCheck, hint: "Safe for now, need evacuation" },
-  { key: "other", icon: CircleHelp, hint: "Describe below" },
+const SITUATIONS: { key: SosSituationKey; icon: typeof Siren }[] = [
+  { key: "water_rising", icon: TrendingUp },
+  { key: "trapped", icon: Lock },
+  { key: "medical", icon: HeartPulse },
+  { key: "water_entering", icon: House },
+  { key: "safe_temporarily", icon: ShieldCheck },
+  { key: "other", icon: CircleHelp },
 ];
 
 type ApiResult =
@@ -60,6 +61,7 @@ type ApiResult =
 export function SosForm() {
   const router = useRouter();
   const { location, online, demoMode, session } = useCitizenData();
+  const { t, tv } = useI18n();
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -100,18 +102,18 @@ export function SosForm() {
       situation: DEMO_SOS_INPUT.situation,
       description: DEMO_SOS_INPUT.description,
     });
-    toast.info("Demo scenario filled: 5 people, 2 children, 1 elderly, injured, water rising.");
+    toast.info(t("sos.form.demoFilled"));
   }
 
   function onPhotoChange(file: File | undefined) {
     setPhotoError(null);
     if (!file) return setPhoto(null);
     if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) {
-      setPhotoError("Use a JPEG, PNG or WebP photo.");
+      setPhotoError(t("sos.form.photoType"));
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
-      setPhotoError("Photo must be smaller than 5 MB.");
+      setPhotoError(t("sos.form.photoSize"));
       return;
     }
     setPhoto(file);
@@ -121,11 +123,11 @@ export function SosForm() {
     setSubmitError(null);
     setDuplicateRef(null);
     if (!location.location) {
-      setSubmitError("We need your location to send rescuers. Allow location access or place yourself on the map, then try again.");
+      setSubmitError(t("sos.form.needLocation"));
       return;
     }
     if (!online) {
-      setSubmitError("You are offline. Call 100 (Police) or 102 (Ambulance) now.");
+      setSubmitError(t("sos.form.offlineError"));
       return;
     }
 
@@ -155,7 +157,7 @@ export function SosForm() {
         const res = await fetchWithTimeout("/api/uploads", { method: "POST", body }, 15_000).catch(() => null);
         const json = res ? await res.json().catch(() => null) : null;
         if (res?.ok && json?.path) photoPath = json.path;
-        else toast.warning("Photo could not be uploaded — sending your SOS without it.");
+        else toast.warning(t("sos.form.photoUploadFailed"));
       }
 
       const res = await fetchWithTimeout("/api/sos", {
@@ -180,7 +182,7 @@ export function SosForm() {
       const json = (await res.json().catch(() => ({ error: "Unexpected response" }))) as ApiResult;
 
       if (!res.ok || "error" in json) {
-        setSubmitError("error" in json ? json.error : "Could not send SOS. Please try again.");
+        setSubmitError("error" in json ? (tv(json.error) ?? json.error) : t("sos.form.genericError"));
         return;
       }
 
@@ -198,8 +200,8 @@ export function SosForm() {
     } catch (err) {
       setSubmitError(
         err instanceof RequestTimeoutError
-          ? "The connection is too slow — we could not confirm your SOS. Try again, and call 100 / 102 if you are in immediate danger."
-          : "Network error — your SOS may not have been sent. Try again or call 100 / 102.",
+          ? t("sos.form.slow")
+          : t("sos.form.network"),
       );
     } finally {
       setSending(false);
@@ -207,15 +209,15 @@ export function SosForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="grid gap-5" noValidate aria-label="Emergency SOS">
+    <form onSubmit={handleSubmit(onSubmit)} className="grid gap-5" noValidate aria-label={t("sos.form.ariaLabel")}>
       <div className="rounded-2xl bg-danger p-4 text-white">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight">
-              <Siren className="size-7" aria-hidden /> EMERGENCY SOS
+              <Siren className="size-7" aria-hidden /> {t("sos.form.title")}
             </h1>
             <p className="mt-1 text-sm text-white">
-              No account needed. Your location and details go straight to the control centre.
+              {t("sos.form.intro")}
             </p>
           </div>
         </div>
@@ -227,7 +229,7 @@ export function SosForm() {
               className="flex flex-1 flex-col items-center rounded-xl bg-black/25 px-2 py-1.5 text-center text-xs font-semibold hover:bg-black/35"
             >
               <span className="flex items-center gap-1 text-base"><Phone className="size-3.5" aria-hidden />{c.number}</span>
-              <span className="font-normal text-white">{c.name}</span>
+              <span className="font-normal text-white">{t(`common.contacts.${c.number as "100" | "101" | "102"}`)}</span>
             </a>
           ))}
         </div>
@@ -235,12 +237,12 @@ export function SosForm() {
 
       {demoMode && (
         <Button type="button" variant="outline" onClick={fillDemo} className="border-dashed">
-          <FlaskConical /> Fill demo scenario (presentation)
+          <FlaskConical /> {t("sos.form.fillDemo")}
         </Button>
       )}
 
       <section className="grid gap-2">
-        <h2 className="text-sm font-semibold">1. Your location</h2>
+        <h2 className="text-sm font-semibold">{t("sos.form.stepLocation")}</h2>
         <LocationChip />
         {!location.location && !location.loading && (
           <LocationPicker
@@ -248,7 +250,7 @@ export function SosForm() {
             onPick={location.setManual}
             trigger={
               <Button type="button" variant="outline" size="lg" className="border-danger/40 text-danger-ink">
-                Place my location on the map
+                {t("sos.form.placeOnMap")}
               </Button>
             }
           />
@@ -256,7 +258,7 @@ export function SosForm() {
       </section>
 
       <section className="grid gap-2">
-        <Label htmlFor="sos-phone" className="text-sm font-semibold">2. Phone number</Label>
+        <Label htmlFor="sos-phone" className="text-sm font-semibold">{t("sos.form.stepPhone")}</Label>
         <div className="flex">
           <span className="inline-flex items-center rounded-l-lg border border-r-0 border-input bg-muted px-3 text-sm font-medium text-muted-foreground">
             +977
@@ -273,45 +275,45 @@ export function SosForm() {
             {...register("phone")}
           />
         </div>
-        {errors.phone && <p id="sos-phone-err" className="text-xs text-danger-ink">{errors.phone.message}</p>}
+        {errors.phone && <p id="sos-phone-err" className="text-xs text-danger-ink">{tv(errors.phone.message)}</p>}
       </section>
 
       <section className="grid gap-2">
-        <h2 className="text-sm font-semibold">3. Who needs help?</h2>
+        <h2 className="text-sm font-semibold">{t("sos.form.stepWho")}</h2>
         <Controller
           control={control}
           name="peopleCount"
           render={({ field }) => (
-            <CounterField id="people" label="People in total" value={field.value} onChange={field.onChange} min={1} max={200} invalid={Boolean(errors.peopleCount)} />
+            <CounterField id="people" label={t("sos.form.people")} value={field.value} onChange={field.onChange} min={1} max={200} invalid={Boolean(errors.peopleCount)} />
           )}
         />
         <Controller
           control={control}
           name="childrenCount"
           render={({ field }) => (
-            <CounterField id="children" label="Children" hint="Under 14" value={field.value} onChange={field.onChange} max={200} />
+            <CounterField id="children" label={t("sos.form.children")} hint={t("sos.form.childrenHint")} value={field.value} onChange={field.onChange} max={200} />
           )}
         />
         <Controller
           control={control}
           name="elderlyCount"
           render={({ field }) => (
-            <CounterField id="elderly" label="Elderly people" hint="Over 65 or limited mobility" value={field.value} onChange={field.onChange} max={200} />
+            <CounterField id="elderly" label={t("sos.form.elderly")} hint={t("sos.form.elderlyHint")} value={field.value} onChange={field.onChange} max={200} />
           )}
         />
-        {errors.peopleCount && <p className="text-xs text-danger-ink">{errors.peopleCount.message}</p>}
+        {errors.peopleCount && <p className="text-xs text-danger-ink">{tv(errors.peopleCount.message)}</p>}
 
         <Controller
           control={control}
           name="injured"
           render={({ field }) => (
             <fieldset className={cn("rounded-2xl border bg-card p-3", errors.injured && "border-danger")}>
-              <legend className="sr-only">Is anyone injured?</legend>
-              <p className="text-sm font-semibold" aria-hidden>Is anyone injured?</p>
-              <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Is anyone injured?">
+              <legend className="sr-only">{t("sos.form.injuredQuestion")}</legend>
+              <p className="text-sm font-semibold" aria-hidden>{t("sos.form.injuredQuestion")}</p>
+              <div className="mt-2 grid grid-cols-2 gap-2" role="radiogroup" aria-label={t("sos.form.injuredQuestion")}>
                 {[
-                  { v: true, label: "Yes, injured" },
-                  { v: false, label: "No injuries" },
+                  { v: true, label: t("sos.form.injuredYes") },
+                  { v: false, label: t("sos.form.injuredNo") },
                 ].map((o) => (
                   <button
                     key={String(o.v)}
@@ -332,7 +334,7 @@ export function SosForm() {
                   </button>
                 ))}
               </div>
-              {errors.injured && <p className="mt-1 text-xs text-danger-ink">Tell us if anyone is injured</p>}
+              {errors.injured && <p className="mt-1 text-xs text-danger-ink">{t("sos.form.injuredRequired")}</p>}
             </fieldset>
           )}
         />
@@ -343,7 +345,7 @@ export function SosForm() {
         name="situation"
         render={({ field }) => (
           <section className="grid gap-2">
-            <h2 id="situation-label" className="text-sm font-semibold">4. What is happening?</h2>
+            <h2 id="situation-label" className="text-sm font-semibold">{t("sos.form.stepWhat")}</h2>
             <div role="radiogroup" aria-labelledby="situation-label" className="grid grid-cols-2 gap-2">
               {SITUATIONS.map((s) => {
                 const selected = field.value === s.key;
@@ -360,28 +362,28 @@ export function SosForm() {
                     )}
                   >
                     <s.icon className={cn("size-5", selected ? "text-danger" : "text-muted-foreground")} aria-hidden />
-                    <span className="text-sm font-semibold leading-tight">{SITUATION_LABEL[s.key]}</span>
-                    <span className="text-[11px] text-muted-foreground">{s.hint}</span>
+                    <span className="text-sm font-semibold leading-tight">{t(`sos.situation.${s.key}`)}</span>
+                    <span className="text-[11px] text-muted-foreground">{t(`sos.situationHint.${s.key}`)}</span>
                   </button>
                 );
               })}
             </div>
-            {errors.situation && <p className="text-xs text-danger-ink">{errors.situation.message}</p>}
+            {errors.situation && <p className="text-xs text-danger-ink">{tv(errors.situation.message)}</p>}
           </section>
         )}
       />
 
       <section className="grid gap-2">
         <Label htmlFor="sos-desc" className="text-sm font-semibold">
-          5. Details <span className="font-normal text-muted-foreground">(optional)</span>
+          {t("sos.form.stepDetails")} <span className="font-normal text-muted-foreground">{t("common.optional")}</span>
         </Label>
         <Textarea
           id="sos-desc"
           rows={3}
-          placeholder="e.g. On the roof of a two-storey house, blue gate, near the school"
+          placeholder={t("sos.form.detailsPlaceholder")}
           {...register("description")}
         />
-        {errors.description && <p className="text-xs text-danger-ink">{errors.description.message}</p>}
+        {errors.description && <p className="text-xs text-danger-ink">{tv(errors.description.message)}</p>}
 
         <input
           ref={fileRef}
@@ -390,19 +392,19 @@ export function SosForm() {
           capture="environment"
           className="sr-only"
           id="sos-photo"
-          aria-label="Attach a photo"
+          aria-label={t("sos.form.attachPhoto")}
           onChange={(e) => onPhotoChange(e.target.files?.[0])}
         />
         {photo ? (
           <div className="flex items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 text-sm">
             <span className="truncate">📷 {photo.name}</span>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove photo" onClick={() => { setPhoto(null); if (fileRef.current) fileRef.current.value = ""; }}>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={t("sos.form.removePhoto")} onClick={() => { setPhoto(null); if (fileRef.current) fileRef.current.value = ""; }}>
               <X />
             </Button>
           </div>
         ) : (
           <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}>
-            <Camera /> Add a photo (optional)
+            <Camera /> {t("sos.form.addPhoto")}
           </Button>
         )}
         {photoError && <p className="text-xs text-danger-ink">{photoError}</p>}
@@ -411,26 +413,25 @@ export function SosForm() {
       {!online && (
         <Alert variant="warning">
           <WifiOff />
-          <AlertTitle>You are offline</AlertTitle>
+          <AlertTitle>{t("sos.form.offlineTitle")}</AlertTitle>
           <AlertDescription>
-            The SOS cannot be sent without a connection. Call 100 (Police) or 102 (Ambulance).
+            {t("sos.form.offlineBody")}
           </AlertDescription>
         </Alert>
       )}
 
       {duplicateRef && (
         <Alert variant="warning">
-          <AlertTitle>SOS already submitted</AlertTitle>
+          <AlertTitle>{t("sos.form.duplicateTitle")}</AlertTitle>
           <AlertDescription>
-            An active SOS from this number already exists ({duplicateRef}). The control centre has it —
-            you do not need to send another. If the situation got worse, call 100 or 102.
+            {t("sos.form.duplicateBody", { ref: duplicateRef })}
           </AlertDescription>
         </Alert>
       )}
 
       {submitError && (
         <Alert variant="destructive">
-          <AlertTitle>SOS not sent</AlertTitle>
+          <AlertTitle>{t("sos.form.notSentTitle")}</AlertTitle>
           <AlertDescription>{submitError}</AlertDescription>
         </Alert>
       )}
@@ -444,7 +445,7 @@ export function SosForm() {
           disabled={sending}
         >
           {sending ? <Loader2 className="size-6 animate-spin" /> : <Siren className="size-6" />}
-          {sending ? "SENDING SOS…" : "SEND SOS NOW"}
+          {sending ? t("sos.form.sending") : t("sos.form.send")}
         </Button>
       </div>
     </form>

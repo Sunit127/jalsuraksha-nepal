@@ -1,16 +1,13 @@
+"use client";
+
 import Link from "next/link";
 import { Droplets, HeartPulse, Navigation, Phone, Utensils } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DemoBadge } from "@/components/shared/status-badges";
-import { formatDistance } from "@/lib/utilities/geo";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 import type { Shelter, SupplyStatus } from "@/types/domain";
 
-const SUPPLY_TEXT: Record<SupplyStatus, string> = {
-  available: "Available",
-  limited: "Limited",
-  unavailable: "Not available",
-};
 const SUPPLY_TONE: Record<SupplyStatus, string> = {
   available: "text-safe-ink bg-safe-soft",
   limited: "text-watch-ink bg-watch-soft",
@@ -34,8 +31,10 @@ export function ShelterCard({
   title?: string;
   showNavigate?: boolean;
 }) {
+  const { t, num, distance } = useI18n();
   const remaining = shelter.remaining_capacity ?? Math.max(shelter.capacity - shelter.current_occupancy, 0);
   const tone = capacityTone(remaining, shelter.capacity);
+  const toneLabel = t(remaining <= 0 ? "places.shelter.stateFull" : tone.label === "ALMOST FULL" ? "places.shelter.stateAlmost" : "places.shelter.stateSpace");
   const occupiedPct = Math.min(100, Math.round((shelter.current_occupancy / shelter.capacity) * 100));
 
   return (
@@ -48,7 +47,7 @@ export function ShelterCard({
         </div>
         {distanceM !== undefined && Number.isFinite(distanceM) && (
           <span className="shrink-0 rounded-lg bg-muted px-2 py-1 text-sm font-semibold tabular">
-            {formatDistance(distanceM)}
+            {distance(distanceM)}
           </span>
         )}
       </div>
@@ -56,10 +55,10 @@ export function ShelterCard({
       <div className="mt-3">
         <div className="flex items-baseline justify-between text-sm">
           <span className={cn("font-bold tabular", tone.text)}>
-            {remaining > 0 ? `${remaining} spaces available` : "Shelter full"}
+            {remaining > 0 ? t("places.shelter.spaces", { count: remaining }) : t("places.shelter.full")}
           </span>
           <span className="text-xs text-muted-foreground tabular">
-            {shelter.current_occupancy}/{shelter.capacity}
+            {num(`${shelter.current_occupancy}/${shelter.capacity}`)}
           </span>
         </div>
         <div
@@ -68,7 +67,7 @@ export function ShelterCard({
           aria-valuenow={occupiedPct}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label={`${occupiedPct}% occupied — ${tone.label}`}
+          aria-label={t("places.shelter.occupied", { pct: occupiedPct, state: toneLabel })}
         >
           <div className={cn("h-full rounded-full", tone.bar)} style={{ width: `${occupiedPct}%` }} />
         </div>
@@ -76,10 +75,10 @@ export function ShelterCard({
 
       <ul className="mt-3 flex flex-wrap gap-1.5 text-xs">
         <li className={cn("flex items-center gap-1 rounded-md px-2 py-1 font-medium", SUPPLY_TONE[shelter.water_status])}>
-          <Droplets className="size-3.5" aria-hidden /> Water: {SUPPLY_TEXT[shelter.water_status]}
+          <Droplets className="size-3.5" aria-hidden /> {t("places.shelter.water", { status: t(`places.shelter.supply.${shelter.water_status}`) })}
         </li>
         <li className={cn("flex items-center gap-1 rounded-md px-2 py-1 font-medium", SUPPLY_TONE[shelter.food_status])}>
-          <Utensils className="size-3.5" aria-hidden /> Food: {SUPPLY_TEXT[shelter.food_status]}
+          <Utensils className="size-3.5" aria-hidden /> {t("places.shelter.food", { status: t(`places.shelter.supply.${shelter.food_status}`) })}
         </li>
         <li
           className={cn(
@@ -87,7 +86,7 @@ export function ShelterCard({
             shelter.medical_assistance ? "bg-info-soft text-info-ink" : "bg-muted text-muted-foreground",
           )}
         >
-          <HeartPulse className="size-3.5" aria-hidden /> Medical: {shelter.medical_assistance ? "Yes" : "No"}
+          <HeartPulse className="size-3.5" aria-hidden /> {t("places.shelter.medical", { status: shelter.medical_assistance ? t("places.shelter.yes") : t("places.shelter.no") })}
         </li>
       </ul>
 
@@ -95,19 +94,19 @@ export function ShelterCard({
         {showNavigate && remaining > 0 && (
           <Button asChild variant="safe" className="flex-1">
             <Link href={`/citizen/route?shelter=${shelter.id}`}>
-              <Navigation /> NAVIGATE
+              <Navigation /> {t("places.shelter.navigate")}
             </Link>
           </Button>
         )}
         {shelter.contact_phone && (
-          <Button asChild variant="outline" size={showNavigate && remaining > 0 ? "icon" : "default"} aria-label={`Call ${shelter.name}`}>
+          <Button asChild variant="outline" size={showNavigate && remaining > 0 ? "icon" : "default"} aria-label={t("places.shelter.callName", { name: shelter.name })}>
             <a href={`tel:${shelter.contact_phone}`}>
               <Phone />
-              {!(showNavigate && remaining > 0) && "Call shelter"}
+              {!(showNavigate && remaining > 0) && t("places.shelter.call")}
             </a>
           </Button>
         )}
-        {shelter.is_demo && <DemoBadge className="ml-auto" label="DEMO" />}
+        {shelter.is_demo && <DemoBadge className="ml-auto" label={t("places.shelter.demo")} />}
       </div>
     </article>
   );

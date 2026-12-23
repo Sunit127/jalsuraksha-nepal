@@ -8,11 +8,14 @@ get a hazard-aware route to a shelter with space and can send an SOS without an
 account. Emergency operators triage and dispatch from a live operations centre,
 and rescue teams update their mission status in real time.
 
-> **Hackathon prototype.** All alerts, river levels, shelters, hazards and
-> incidents are **simulated demo data** for the Narayani basin (Chitwan).
-> Risk scores are transparent, rule-based decision support. They are not flood
-> forecasts. A real deployment needs validated DHM/government data and
-> official emergency-response partnerships.
+> **Pilot.** River levels and rainfall come from official Department of
+> Hydrology and Meteorology (DHM) gauges through the government BIPAD portal,
+> and gauges above warning or danger level raise alerts automatically. Shelters,
+> rescue teams and the road network are still illustrative pilot data for the
+> Narayani basin (Chitwan), and a labelled simulation can be switched on for
+> drills. Risk scores are transparent, rule-based decision support, and the
+> forecasts shown are model output. A real deployment needs an official data
+> agreement with DHM and emergency-response partnerships.
 
 ![Operations centre](docs/screenshots/operations-dashboard.png)
 
@@ -88,8 +91,10 @@ through Supabase Realtime.
 ## Features
 
 **Citizen (mobile-first, bottom navigation Home · Map · SOS · Report · Profile)**
+- **English and Nepali (नेपाली)**: one tap in the header switches every citizen screen, the sign-in page and the landing page; the choice is remembered, and the phone's language is the default. Lock-screen push titles and automatic gauge alerts carry both languages
 - Risk status for your location (or the highest-risk area), with a transparent score breakdown
-- Alerts with severity labels and an explicit source ("JalSuraksha Hackathon Demo" for simulated alerts)
+- **Coming days (forecast)**: rain for the next 24–48 h (Open-Meteo) and the 7-day river-flow outlook at the nearest DHM gauge (GloFAS, Copernicus), clearly labelled as model forecasts
+- Alerts with severity labels and an explicit source (DHM gauge, control centre, or a labelled simulation)
 - **Flood alert alarm**: a full-screen alert with a loud looping siren and vibration that rings until it is closed. It rings again if the same alert escalates (e.g. a river gauge goes from WARNING to DANGER). It also rings on the landing page, the sign-in page and the rescue console, and restarts when the phone is unlocked. While it plays, the alert shows on the lock screen's media controls
 - **No confirmation where the browser allows sound**: the app checks silently whether it may play sound (installed apps on Android usually can). If the siren is blocked, a system notification with the phone's alert sound is shown instead
 - **Offline GPS tracking during an SOS**: GPS needs no internet, so the phone keeps recording its position without signal. The latest position is sent with its real time as soon as a connection returns. On Android Chrome, Background Sync does this even after the tab is closed. The screen is kept on while location is shared
@@ -110,6 +115,7 @@ through Supabase Realtime.
 - Shelter occupancy and supplies, hazard review (verify/resolve/reject), team roster, alert publishing
 - Analytics: SOS per hour by priority, shelter occupancy, median dispatch → arrival time
 - Admin: user role management
+- **Data-feed warning**: a red banner when the DHM river feed keeps failing, has not updated for 45 minutes, or no gauge has reported recently, so staff know risk levels may be out of date
 
 **Rescue teams**
 - Current mission, map, people and vulnerability, description, call and navigate buttons
@@ -201,6 +207,8 @@ cp .env.example .env.local
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | browser + server | Web Push public key for lock-screen flood alerts (`npx web-push generate-vapid-keys`). Empty disables push |
 | `VAPID_PRIVATE_KEY` | **server only** | The matching Web Push private key |
 | `VAPID_SUBJECT` | **server only** | Contact for push services: the site URL or a `mailto:` address |
+| `FIREBASE_SERVICE_ACCOUNT` | **server only** | Firebase service-account JSON (one line) for the Android app's lock-screen siren. See [Android app](#android-app) |
+| `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | **server only** | Optional Upstash Redis for rate limits shared by all server instances (Vercel's `KV_REST_API_URL` / `KV_REST_API_TOKEN` also work). Without it, limits are per instance |
 
 The secret key and the demo password are never sent to the browser.
 
@@ -328,6 +336,7 @@ Test coverage:
 - **Siren with the phone locked:** flood alerts arrive through Firebase Cloud Messaging on a "Flood alarms" notification channel. The channel plays a 30-second siren on the *alarm* volume, with vibration and full text on the lock screen.
 - **SOS location in the background:** a foreground service keeps sending the caller's GPS with the screen locked or the app in the background, and shows an Android notification while it runs.
 - **No tap needed for the in-app siren** (the app's WebView allows sound).
+- **Phone setup checklist** (profile page, and the home screen while something needs fixing): checks that notifications are allowed, the "Flood alarms" channel is loud and battery optimisation is off, opens the right Android settings screen for each, and gives the extra step Xiaomi, OPPO/realme, vivo, Huawei and Samsung phones need.
 
 **Get the APK:** the *Android app* GitHub Actions workflow builds `app-debug.apk` on every change to the app. Download it from the run's artifacts and install it on the phone (allow "install unknown apps"). To build locally you need Android Studio, Node 24 and Java 21:
 
@@ -339,6 +348,18 @@ npx cap sync android && cd android && ./gradlew assembleDebug
 1. Create a Firebase project and add an Android app with package name `np.jalsuraksha.app`.
 2. Save its `google-services.json` as the repository secret `GOOGLE_SERVICES_JSON` (GitHub → Settings → Secrets and variables → Actions). The workflow builds it into the app.
 3. In Firebase → Project settings → Service accounts, generate a private key. Set the JSON as `FIREBASE_SERVICE_ACCOUNT` in Vercel (production and preview).
+
+**Signed release build (installs over older versions; needed for the Play Store), one-time:**
+1. Create a signing key on your own computer (Java's `keytool`), and keep the file and passwords somewhere safe: every future update must be signed with the same key.
+
+   ```bash
+   keytool -genkeypair -v -keystore jalsuraksha-release.keystore -alias jalsuraksha -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+2. Add four repository secrets (GitHub → Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE_BASE64` (the output of `base64 -w0 jalsuraksha-release.keystore`; on macOS `base64 -i jalsuraksha-release.keystore`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`jalsuraksha`) and, if different from the keystore password, `ANDROID_KEY_PASSWORD`.
+3. Run the *Android app* workflow. It then uploads `jalsuraksha-android-release` with `app-release.apk` (install directly) and `app-release.aab` (upload to Google Play Console). Each run gets a higher version code, so updates install without uninstalling.
+
+The first signed build cannot install over a debug build: uninstall the debug app once. For the Play Store you also need a Google Play developer account, a privacy policy URL (the app uses location and notifications) and the store listing; enrolling in Play App Signing is recommended.
 
 Without Firebase the app still builds and works, using the in-app siren and background location only. Set `CAP_SERVER_URL` (or the workflow's *server_url* input) to point the app at a preview deployment. After changing the icon or the siren, run `node scripts/generate-android-assets.mjs`.
 
@@ -412,12 +433,16 @@ as you go (steps 1–3 are just screens to show).
 - **Concurrency:** workflow functions lock rows in a fixed order (no
   deadlocks), and a second operator with a stale screen gets a clear
   "changed by another operator" message instead of silently overwriting a dispatch.
-- The rate limiter is in-memory per server instance. Use a shared store
-  (e.g. Redis/Upstash) in production.
+- Rate limits are shared across server instances when Upstash Redis is configured,
+  and per instance otherwise. If Redis is unreachable the limiter falls back to
+  per-instance counting and never blocks a request because of the outage. Guest
+  SOS limits are generous per IP because mobile carriers share IPs.
 
 ## Limitations
 
-- **All situational data is simulated.** DHM river gauges and rainfall are not integrated yet.
+- **River and rain data depend on the BIPAD portal.** There is no formal data agreement with DHM yet, so the feed can stop or change without notice; staff see a warning when it does, and `/api/health` reports it (`feed`) for uptime monitors.
+- **Forecasts are model output.** GloFAS river flow is on a ~5 km grid and can miss small rivers; neither forecast raises alerts on its own.
+- **The Nepali text needs review by a native speaker** before wide release. Staff screens are English only.
 - The risk score is **rule-based decision support**. It is not a flood prediction and not machine learning.
 - Routing uses a **simplified demo road network around Bharatpur**. It doesn't
   guarantee physical safety: *"Route guidance is decision support. Follow official emergency instructions."*
@@ -431,11 +456,11 @@ as you go (steps 1–3 are just screens to show).
 
 ## Future improvements
 
-- DHM hydrology/rainfall API integration and a risk model validated with domain experts
-- SMS/USSD SOS through an NTA-licensed gateway (the `SOS 5 2 1` parser is ready)
-- Nepali language (i18n) and voice prompts
-- Web push notifications for alerts and SOS status
-- Offline SOS queue with background sync
+- An official DHM data agreement and a risk model validated with domain experts
+- SMS/USSD SOS and SMS alerts through an NTA-licensed gateway (the `SOS 5 2 1` parser is ready)
+- Voice prompts in Nepali for people who cannot read
+- Water-level sensors at bridges where there is no DHM gauge
+- Error tracking (e.g. Sentry) and a full emergency drill with the municipality
 - PostGIS spatial queries and real road-network routing (self-hosted OSRM/Valhalla on OSM data)
 - Integration with the NDRRMA BIPAD portal and municipal emergency operations centres
 - Volunteer management, shelter supply logistics and team GPS tracking
@@ -443,4 +468,4 @@ as you go (steps 1–3 are just screens to show).
 
 ---
 
-JalSuraksha Nepal · Hackathon prototype · Map data © OpenStreetMap contributors
+JalSuraksha Nepal · Pilot · Map data © OpenStreetMap contributors

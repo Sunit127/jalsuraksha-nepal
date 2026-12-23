@@ -32,6 +32,8 @@ type OpsData = {
   stations: HydrometStation[];
   dataMode: DataMode;
   hydrometSync: OpsSnapshot["hydrometSync"];
+  /** Clock that ticks every 30 s (for freshness checks). */
+  now: number;
   realtime: RealtimeState;
   /** False when the last server snapshot failed (data may be incomplete). */
   snapshotOk: boolean;
@@ -251,6 +253,7 @@ export function OpsDataProvider({ initial, children }: { initial: OpsSnapshot; c
       stations: initial.stations,
       dataMode: initial.dataMode,
       hydrometSync: initial.hydrometSync,
+      now,
       snapshotOk: initial.ok,
       fetchedAt: initial.fetchedAt,
       newIds,

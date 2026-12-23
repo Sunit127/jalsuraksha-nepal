@@ -4,6 +4,8 @@ import { DEMO_ACCOUNTS } from "@/lib/auth/demo-accounts";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { DEMO_MODE, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/lib/supabase/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { feedHealth, feedHealthMessage, type FeedHealth, type FeedSummary } from "@/lib/hydromet/feed-health";
+import { sharedRateLimitConfigured } from "@/lib/utilities/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +13,8 @@ type Check = { ok: boolean; detail: string };
 
 /**
  * Health / pre-demo readiness check.
- * - Public: { ok, time } only (safe for uptime monitors).
+ * - Public: { ok, feed, time } only (safe for uptime monitors; `feed` is "ok"
+ *   while official DHM river data is updating).
  * - Operators/admins: every check with a human-readable detail. Values of
  *   secrets are never returned — only whether they are present.
  */
@@ -77,12 +80,36 @@ export async function GET() {
     }
   }
 
+  // Official river data (live mode): the same check that drives the staff banner.
+  let feed: FeedHealth["status"] | "simulation" | "unknown" = "unknown";
+  if (secretKey && SUPABASE_URL) {
+    try {
+      const admin = createSupabaseAdminClient();
+      const { data } = await admin.from("app_settings").select("key, value").in("key", ["data_mode", "hydromet_last_sync"]);
+      const simulation = data?.find((d) => d.key === "data_mode")?.value === "simulation";
+      const health = feedHealth(data?.find((d) => d.key === "hydromet_last_sync")?.value as FeedSummary | undefined);
+      feed = simulation ? "simulation" : health.status;
+      checks.dataFeed = simulation
+        ? { ok: true, detail: "Simulation mode — DHM sync paused" }
+        : { ok: health.status === "ok", detail: feedHealthMessage(health) ?? "DHM river gauges updating normally" };
+    } catch (error) {
+      checks.dataFeed = { ok: false, detail: error instanceof Error ? error.message : "Could not read sync status" };
+    }
+  }
+  checks.rateLimit = {
+    ok: true,
+    detail: sharedRateLimitConfigured()
+      ? "Shared rate limits (Upstash Redis)"
+      : "Per-instance rate limits — add Upstash Redis for limits that hold under heavy load",
+  };
+
   // ok = the service works; ready = additionally in a clean state for a demo.
   const CORE = ["env", "database", "seedData"];
   const ok = CORE.every((k) => checks[k]?.ok !== false);
   const ready = Object.values(checks).every((c) => c.ok);
   const auth = await authorize("dashboard").catch(() => null);
   const time = new Date().toISOString();
-  const body = auth?.ok ? { ok, ready, time, checks } : { ok, time };
+  // `feed` is public so a free uptime monitor can alert when river data stops updating.
+  const body = auth?.ok ? { ok, ready, feed, time, checks } : { ok, feed, time };
   return NextResponse.json(body, { status: ok ? 200 : 503, headers: { "Cache-Control": "no-store" } });
 }
