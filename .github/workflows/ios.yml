@@ -60,7 +60,8 @@ concurrency:
 
 jobs:
   ios:
-    runs-on: macos-latest
+    # Intel Macs: the arm64 pool (macos-latest) is often out of capacity.
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       CAP_SERVER_URL: ${{ inputs.server_url || 'https://jalsuraksha-nepal.vercel.app' }}
