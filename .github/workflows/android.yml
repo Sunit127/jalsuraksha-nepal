@@ -3,6 +3,11 @@ name: Android app
 # Builds the JalSuraksha Android app (Capacitor wrapper around the website)
 # and uploads the APK as a workflow artifact.
 #
+# Optional repository secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_ALIAS (and ANDROID_KEY_PASSWORD if it differs): with them the
+# workflow also builds a signed release APK and a Play Store bundle (.aab),
+# and every build installs over the previous one. See README "Android app".
+#
 # Optional repository secret GOOGLE_SERVICES_JSON: the Firebase
 # google-services.json for package np.jalsuraksha.app. With it the app gets
 # native push (siren on the lock screen); without it the app still builds
@@ -48,6 +53,8 @@ jobs:
     timeout-minutes: 30
     env:
       CAP_SERVER_URL: ${{ inputs.server_url || 'https://jalsuraksha-nepal.vercel.app' }}
+      ANDROID_VERSION_CODE: ${{ github.run_number }}
+      ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
@@ -79,12 +86,54 @@ jobs:
       - name: Sync web config and plugins
         run: npx cap sync android
 
+      - name: Release signing key (optional)
+        # Secrets are not available to pull requests from forks; those build debug only.
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            {
+              echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore"
+              echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+              echo "SIGNED_RELEASE=1"
+            } >> "$GITHUB_ENV"
+            echo "Signed release build enabled"
+          else
+            echo "::notice::Android signing secrets are not set: building a debug APK only"
+          fi
+
       - name: Build debug APK
+        if: env.SIGNED_RELEASE != '1'
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Build signed release APK and Play Store bundle
+        if: env.SIGNED_RELEASE == '1'
+        working-directory: android
+        run: ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
+
       - uses: actions/upload-artifact@v4
+        if: env.SIGNED_RELEASE != '1'
         with:
           name: jalsuraksha-android-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: env.SIGNED_RELEASE == '1'
+        with:
+          name: jalsuraksha-android-release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"

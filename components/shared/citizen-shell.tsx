@@ -83,7 +83,7 @@ export function CitizenShell({ children }: { children: React.ReactNode }) {
               ) : (
                 <Link
                   href={`/auth/login?next=${encodeURIComponent(pathname)}`}
-                  className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-primary hover:bg-accent"
+                  className="flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium text-primary hover:bg-accent"
                 >
                   <LogIn className="size-4" aria-hidden /> {t("common.signIn")}
                 </Link>

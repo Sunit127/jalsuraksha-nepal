@@ -57,3 +57,7 @@ supabase/.branches
 
 # Firebase config for the Android app (provided to CI as a secret)
 android/app/google-services.json
+
+# Android signing keys must never be committed
+*.jks
+*.keystore
