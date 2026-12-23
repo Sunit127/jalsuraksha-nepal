@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
 import { applyLiveReadings, type DataMode, type LiveRiskZone } from "@/lib/hydromet/live";
 import { maybeSyncHydromet } from "@/lib/hydromet/sync";
+import type { RainForecast, RiverForecast } from "@/lib/hydromet/forecast";
 import type { Alert, HazardReport, Hospital, Shelter } from "@/types/domain";
 import { createSupabaseServerClient } from "./server";
 import { isSupabaseConfigured } from "./env";
@@ -19,6 +20,9 @@ export type PublicSnapshot = {
   dataMode: DataMode;
   /** Last successful DHM/BIPAD sync, if any. */
   hydrometSyncedAt: string | null;
+  /** Model forecasts (Open-Meteo rain, GloFAS river flow); null until first fetched. */
+  rainForecast: RainForecast | null;
+  riverForecast: RiverForecast | null;
   fetchedAt: string;
   ok: boolean;
 };
@@ -38,6 +42,8 @@ export async function getPublicSnapshot(): Promise<PublicSnapshot> {
     hospitals: [],
     dataMode: "live",
     hydrometSyncedAt: null,
+    rainForecast: null,
+    riverForecast: null,
     fetchedAt: new Date().toISOString(),
     ok: false,
   };
@@ -67,7 +73,7 @@ export async function getPublicSnapshot(): Promise<PublicSnapshot> {
         .order("created_at", { ascending: false })
         .limit(200),
       supabase.from("hydromet_stations").select("*"),
-      supabase.from("app_settings").select("key, value").in("key", ["data_mode", "hydromet_last_sync"]),
+      supabase.from("app_settings").select("key, value").in("key", ["data_mode", "hydromet_last_sync", "rain_forecast", "river_forecast"]),
       supabase.from("facilities").select("id, name, latitude, longitude, phone").eq("kind", "hospital").order("name"),
     ]);
 
@@ -91,6 +97,8 @@ export async function getPublicSnapshot(): Promise<PublicSnapshot> {
       hospitals: (hospitals.data ?? []).map((h) => ({ id: h.id, name: h.name, latitude: h.latitude, longitude: h.longitude, phone: h.phone ?? undefined })),
       dataMode,
       hydrometSyncedAt: lastSync?.ok && lastSync.at ? lastSync.at : null,
+      rainForecast: (settings.data?.find((r) => r.key === "rain_forecast")?.value as RainForecast | undefined) ?? null,
+      riverForecast: (settings.data?.find((r) => r.key === "river_forecast")?.value as RiverForecast | undefined) ?? null,
       fetchedAt: new Date().toISOString(),
       ok: true,
     };

@@ -5,6 +5,7 @@ import { ChevronRight, Clock3, Map as MapIcon, Navigation, Radio, Siren, ThumbsU
 import { AlertCard } from "@/components/alerts/alert-card";
 import { PushAlertsToggle } from "@/components/alerts/push-alerts-toggle";
 import { PhoneSetupCard } from "@/components/native/phone-setup-card";
+import { ForecastCard } from "@/components/alerts/forecast-card";
 import { RiskStatusCard } from "@/components/alerts/risk-status-card";
 import { RiverGaugeCard } from "@/components/alerts/river-gauge-card";
 import { LiveMap } from "@/components/map";
@@ -98,6 +99,7 @@ export default function CitizenHomePage() {
       )}
 
       {focusZone && <RiverGaugeCard zone={focusZone} />}
+      {focusZone && <ForecastCard zone={focusZone} />}
 
       <section className="grid gap-2">
         <div className="flex items-center justify-between">

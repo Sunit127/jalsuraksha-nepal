@@ -5,6 +5,7 @@ import type { TFunction } from "@/lib/i18n/translate";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PublicSnapshot } from "@/lib/supabase/queries";
+import type { RainForecast, RiverForecast } from "@/lib/hydromet/forecast";
 import { useRealtimeRows, useResync, type RealtimeState } from "@/lib/supabase/use-realtime-rows";
 import { highestRiskZone, scoreZones, zoneForPoint, type ScoredZone } from "@/lib/risk-engine/zones";
 import { haversineMeters } from "@/lib/utilities/geo";
@@ -40,6 +41,8 @@ type CitizenData = {
   /** live = DHM readings drive risk; simulation = labelled demo scenario. */
   dataMode: DataMode;
   hydrometSyncedAt: string | null;
+  rainForecast: RainForecast | null;
+  riverForecast: RiverForecast | null;
   /** True when focusZone actually contains the user. */
   focusIsUserZone: boolean;
   nearestShelters: (Shelter & { distanceM: number })[];
@@ -90,6 +93,8 @@ function readSnapshot(): PublicSnapshot | null {
       hospitals: snap.hospitals ?? [],
       dataMode: snap.dataMode ?? "live",
       hydrometSyncedAt: snap.hydrometSyncedAt ?? null,
+      rainForecast: snap.rainForecast ?? null,
+      riverForecast: snap.riverForecast ?? null,
       fetchedAt: snap.fetchedAt ?? new Date(0).toISOString(),
       ok: Boolean(snap.ok),
     };
@@ -234,6 +239,8 @@ export function CitizenDataProvider({
       hospitals: base.hospitals.length > 0 || base.dataMode === "live" ? base.hospitals : HOSPITALS,
       dataMode: base.dataMode,
       hydrometSyncedAt: base.hydrometSyncedAt,
+      rainForecast: base.rainForecast,
+      riverForecast: base.riverForecast,
       online,
       realtime: alerts.state === "live" && hazards.state === "live" ? "live" : alerts.state,
       location,

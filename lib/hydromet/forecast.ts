@@ -120,3 +120,122 @@ export async function fetchRainForecast(
     })),
   };
 }
+
+// ---------------------------------------------------------------------------
+// River-flow forecast: GloFAS (Copernicus Global Flood Awareness System),
+// free through Open-Meteo's flood API. Daily river discharge (m³/s) on a
+// ~5 km grid, 7 days ahead. It is a model forecast, not a measurement: the
+// app shows it as an outlook beside the DHM gauges and never raises alerts
+// from it on its own.
+// ---------------------------------------------------------------------------
+
+export type FlowTrend = "falling" | "steady" | "rising" | "rising_fast";
+
+export type StationFlowForecast = {
+  stationId: string;
+  stationName: string;
+  /** Today's modelled discharge, m³/s. */
+  todayM3s: number;
+  /** Highest discharge in the next 7 days and its date (YYYY-MM-DD). */
+  peakM3s: number;
+  peakDate: string | null;
+  trend: FlowTrend;
+  /** The coming peak is higher than any day in the past ~3 months. */
+  highest90d: boolean;
+  days: { date: string; m3s: number }[];
+};
+
+export type RiverForecast = {
+  at: string;
+  ok: boolean;
+  source: string;
+  stations: StationFlowForecast[];
+  error?: string;
+};
+
+export const RIVER_FORECAST_SOURCE = "GloFAS river-flow forecast (Copernicus, via Open-Meteo)";
+/** GloFAS runs once a day; refreshing every 3 h picks the new run up promptly. */
+export const RIVER_FORECAST_MAX_AGE_MS = 3 * 60 * 60_000;
+const FLOOD_API = "https://flood-api.open-meteo.com/v1/flood";
+const PAST_DAYS = 92;
+const AHEAD_DAYS = 7;
+
+/**
+ * Turns one daily discharge series (past ~3 months + 7 days ahead) into an
+ * outlook. Returns null when there is no usable value for today.
+ */
+export function summarizeFlow(
+  times: string[],
+  values: (number | null)[],
+  today: string,
+): Omit<StationFlowForecast, "stationId" | "stationName"> | null {
+  let idx = times.indexOf(today);
+  if (idx < 0) idx = times.findIndex((d) => d >= today);
+  if (idx < 0) return null;
+  const at = (i: number) => (typeof values[i] === "number" && Number.isFinite(values[i]) ? Math.max(0, values[i] as number) : null);
+  const now = at(idx);
+  if (now === null) return null;
+
+  const days: { date: string; m3s: number }[] = [];
+  for (let i = idx; i < Math.min(times.length, idx + AHEAD_DAYS); i++) {
+    const v = at(i);
+    if (v !== null) days.push({ date: times[i], m3s: v });
+  }
+  const peak = days.reduce((best, d) => (d.m3s > best.m3s ? d : best), days[0]);
+  const low = Math.min(...days.map((d) => d.m3s));
+  const past = times
+    .slice(Math.max(0, idx - PAST_DAYS), idx)
+    .map((_, k) => at(Math.max(0, idx - PAST_DAYS) + k))
+    .filter((v): v is number => v !== null);
+
+  const base = Math.max(now, 0.1);
+  let trend: FlowTrend = "steady";
+  if (peak.m3s / base >= 1.5) trend = "rising_fast";
+  else if (peak.m3s / base >= 1.15) trend = "rising";
+  else if (low / base <= 0.85) trend = "falling";
+
+  const round = (n: number) => (n >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
+  return {
+    todayM3s: round(now),
+    peakM3s: round(peak.m3s),
+    peakDate: peak.m3s > now ? peak.date : null,
+    trend,
+    highest90d: past.length >= 30 && peak.m3s > Math.max(...past),
+    days: days.map((d) => ({ date: d.date, m3s: round(d.m3s) })),
+  };
+}
+
+/** A fast rise, or a rise to the highest flow in months: worth showing prominently. */
+export function isFlowWarning(f: Pick<StationFlowForecast, "trend" | "highest90d">): boolean {
+  return f.trend === "rising_fast" || (f.trend === "rising" && f.highest90d);
+}
+
+type FloodApiLocation = { daily?: { time?: string[]; river_discharge?: (number | null)[] } };
+
+/** One request for all river gauges; throws on failure. */
+export async function fetchRiverForecast(
+  stations: { id: string; name: string; latitude: number; longitude: number }[],
+  fetchImpl: typeof fetch = fetch,
+  now = new Date(),
+): Promise<RiverForecast> {
+  const result: RiverForecast = { at: now.toISOString(), ok: true, source: RIVER_FORECAST_SOURCE, stations: [] };
+  if (stations.length === 0) return result;
+  const params = new URLSearchParams({
+    latitude: stations.map((s) => s.latitude.toFixed(4)).join(","),
+    longitude: stations.map((s) => s.longitude.toFixed(4)).join(","),
+    daily: "river_discharge",
+    past_days: String(PAST_DAYS),
+    forecast_days: String(AHEAD_DAYS),
+  });
+  const res = await fetchImpl(`${FLOOD_API}?${params}`, { signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`Open-Meteo flood API responded ${res.status}`);
+  const body = (await res.json()) as FloodApiLocation | FloodApiLocation[];
+  const locations = Array.isArray(body) ? body : [body];
+  // GloFAS days are UTC dates.
+  const today = now.toISOString().slice(0, 10);
+  stations.forEach((s, i) => {
+    const summary = summarizeFlow(locations[i]?.daily?.time ?? [], locations[i]?.daily?.river_discharge ?? [], today);
+    if (summary) result.stations.push({ stationId: s.id, stationName: s.name, ...summary });
+  });
+  return result;
+}
