@@ -24,10 +24,12 @@ const STALE_MS = 24 * 60 * 60_000;
  */
 export function ForecastCard({ zone }: { zone: LiveRiskZone }) {
   const { t, locale, timeAgo, num } = useI18n();
-  const { rainForecast, riverForecast, dataMode } = useCitizenData();
+  const { rainForecast, riverForecast, dataMode, lastSync } = useCitizenData();
   if (dataMode !== "live") return null;
 
-  const fresh = (at?: string) => Boolean(at) && Date.now() - new Date(at!).getTime() < STALE_MS;
+  // Measured against the last data fetch, so a phone offline for days hides an old forecast.
+  const ref = lastSync ? new Date(lastSync).getTime() : Number.NaN;
+  const fresh = (at?: string) => Boolean(at) && !(ref - new Date(at!).getTime() >= STALE_MS);
   const rain: ZoneRainForecast | undefined = fresh(rainForecast?.at)
     ? rainForecast?.zones.find((z) => z.zoneId === zone.id)
     : undefined;

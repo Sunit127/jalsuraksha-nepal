@@ -247,7 +247,7 @@ export function CitizenDataProvider({
       session,
       demoMode,
     };
-  }, [alerts.rows, alerts.state, shelters.rows, hazards.rows, hazards.state, base.zones, base.hospitals, base.dataMode, base.hydrometSyncedAt, location, lastSync, fromCache, online, session, demoMode]);
+  }, [alerts.rows, alerts.state, shelters.rows, hazards.rows, hazards.state, base.zones, base.hospitals, base.dataMode, base.hydrometSyncedAt, base.rainForecast, base.riverForecast, location, lastSync, fromCache, online, session, demoMode]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
