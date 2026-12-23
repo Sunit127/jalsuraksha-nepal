@@ -45,6 +45,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Lets the "Phone setup" checklist show Android's own "stop optimising
+         battery" dialog, so flood alarms are not delayed while the phone sleeps. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Location, foreground-service and notification permissions come from
          the background-geolocation plugin's manifest. -->
 </manifest>

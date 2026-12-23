@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { setSafetyStatus, updateProfile } from "@/app/citizen/actions";
 import { signOut } from "@/app/auth/actions";
 import { MySosList } from "@/components/sos/my-sos-list";
+import { PhoneSetupCard } from "@/components/native/phone-setup-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -146,6 +147,8 @@ export function ProfileView({ profile, email }: { profile: Profile | null; email
           {form.formState.isSubmitting ? <Loader2 className="animate-spin" /> : <Save />} {t("account.profile.save")}
         </Button>
       </form>
+
+      <PhoneSetupCard />
 
       <section className="grid gap-2 rounded-2xl border bg-card p-4">
         <h2 className="text-sm font-semibold">{t("account.profile.numbers")}</h2>
