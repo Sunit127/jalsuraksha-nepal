@@ -375,7 +375,15 @@ Without Firebase the app still builds and works, using the in-app siren and back
 
 Push uses `@capacitor-firebase/messaging` on iOS (it turns the Apple token into an FCM token, so the server sends to both platforms the same way) and `@capacitor/push-notifications` on Android. `capacitor.config.ts` keeps each platform to its own plugin.
 
-**What you need:** an [Apple Developer Program](https://developer.apple.com/programs/) membership (USD 99/year). Apple only lets iPhones install apps signed by a developer account, through TestFlight or the App Store; there is no equivalent of installing an APK file.
+**What you need:** for lock-screen alarms and easy installs, an [Apple Developer Program](https://developer.apple.com/programs/) membership (USD 99/year): iPhones then install the app through TestFlight or the App Store. For testing, a free Apple ID can sideload the unsigned build (below), with limits.
+
+**Install without a paid account (free Apple ID, for testing):** every run of the *iOS app* workflow also uploads `jalsuraksha-ios-unsigned-ipa`.
+1. On the iPhone: Settings → Privacy & Security → **Developer Mode** → on (the phone restarts; confirm). If the switch is missing, it appears after the first sideload attempt.
+2. On a Windows PC or Mac, install [Sideloadly](https://sideloadly.io) (on Windows also install iTunes and iCloud from Apple's website, not the Microsoft Store). Connect the iPhone with a cable and tap *Trust*.
+3. Download and unzip the artifact, drag `JalSuraksha-unsigned.ipa` into Sideloadly, enter your Apple ID, and press Start.
+4. On the iPhone: Settings → General → VPN & Device Management → your Apple ID → **Trust**. Open JalSuraksha.
+
+With a free Apple ID the app stops opening after **7 days** (sideload it again), and at most 3 sideloaded apps can be installed. Apple doesn't give free accounts **push notifications**, so in this version the siren rings only while the app is open; background SOS location, the in-app siren and everything else work. Lock-screen alarms need the paid account and TestFlight below.
 
 **Build and install on iPhones (TestFlight), one-time setup:**
 1. In [App Store Connect](https://appstoreconnect.apple.com) → Apps → **+** → New App: platform iOS, name *JalSuraksha*, bundle ID `np.jalsuraksha.app` (register it under Certificates, Identifiers & Profiles → Identifiers if it is not offered; tick *Push Notifications* and *Time Sensitive Notifications*), SKU `jalsuraksha`.

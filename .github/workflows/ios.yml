@@ -2,8 +2,9 @@ name: iOS app
 
 # Builds the JalSuraksha iOS app (Capacitor wrapper around the website).
 #
-# Always: compiles the app for the iOS Simulator (no Apple account needed) and
-# uploads it as an artifact, so every change is checked.
+# Always (no Apple account needed): compiles the app for the iOS Simulator and
+# builds an unsigned iPhone .ipa, both uploaded as artifacts. The .ipa can be
+# installed with a free Apple ID through Sideloadly or AltStore.
 #
 # With an Apple Developer account, add these repository secrets to also build
 # a signed app and upload it to App Store Connect, where it appears in
@@ -106,6 +107,29 @@ jobs:
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$APP_VERSION" \
             build
           ditto -c -k --keepParent "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/App.app" "$RUNNER_TEMP/JalSuraksha-simulator.zip"
+
+      - name: Build unsigned iPhone app (.ipa for sideloading)
+        # For installing without a paid Apple Developer account: sign it on
+        # your computer with a free Apple ID using Sideloadly or AltStore (see
+        # README "iOS app"). Push alarms need a paid account (APNs).
+        working-directory: ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/device" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" MARKETING_VERSION="$APP_VERSION" \
+            build
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/device/Build/Products/Release-iphoneos/App.app" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/JalSuraksha-unsigned.ipa" Payload)
+          ls -lh "$RUNNER_TEMP/JalSuraksha-unsigned.ipa"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jalsuraksha-ios-unsigned-ipa
+          path: ${{ runner.temp }}/JalSuraksha-unsigned.ipa
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
