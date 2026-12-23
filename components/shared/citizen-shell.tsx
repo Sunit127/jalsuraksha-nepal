@@ -55,7 +55,7 @@ export function CitizenShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-slate-200/70">
       <div className="relative mx-auto flex min-h-dvh max-w-md flex-col bg-background shadow-xl shadow-slate-300/50">
-        <header className="sticky top-0 z-40 border-b bg-card/95 backdrop-blur">
+        <header className="safe-top sticky top-0 z-40 border-b bg-card/95 backdrop-blur">
           <div className="flex h-14 items-center justify-between gap-2 px-4">
             <Link href="/citizen" aria-label={t("common.appHome")}>
               <Logo />

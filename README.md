@@ -32,6 +32,7 @@ and rescue teams update their mission status in real time.
 - [Getting started](#getting-started) (installation, environment variables, Supabase, database, demo accounts)
 - [Development, testing and build](#development-testing-and-build)
 - [Android app](#android-app)
+- [iOS app](#ios-app)
 - [Deployment](#deployment)
 - [Hackathon demo scenario](#hackathon-demo-scenario)
 - [Security considerations](#security-considerations)
@@ -207,7 +208,7 @@ cp .env.example .env.local
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | browser + server | Web Push public key for lock-screen flood alerts (`npx web-push generate-vapid-keys`). Empty disables push |
 | `VAPID_PRIVATE_KEY` | **server only** | The matching Web Push private key |
 | `VAPID_SUBJECT` | **server only** | Contact for push services: the site URL or a `mailto:` address |
-| `FIREBASE_SERVICE_ACCOUNT` | **server only** | Firebase service-account JSON (one line) for the Android app's lock-screen siren. See [Android app](#android-app) |
+| `FIREBASE_SERVICE_ACCOUNT` | **server only** | Firebase service-account JSON (one line) for the lock-screen siren in the Android and iOS apps. See [Android app](#android-app) and [iOS app](#ios-app) |
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | **server only** | Optional Upstash Redis for rate limits shared by all server instances (Vercel's `KV_REST_API_URL` / `KV_REST_API_TOKEN` also work). Without it, limits are per instance |
 
 The secret key and the demo password are never sent to the browser.
@@ -361,7 +362,37 @@ npx cap sync android && cd android && ./gradlew assembleDebug
 
 The first signed build cannot install over a debug build: uninstall the debug app once. For the Play Store you also need a Google Play developer account, a privacy policy URL (the app uses location and notifications) and the store listing; enrolling in Play App Signing is recommended.
 
-Without Firebase the app still builds and works, using the in-app siren and background location only. Set `CAP_SERVER_URL` (or the workflow's *server_url* input) to point the app at a preview deployment. After changing the icon or the siren, run `node scripts/generate-android-assets.mjs`.
+Without Firebase the app still builds and works, using the in-app siren and background location only. Set `CAP_SERVER_URL` (or the workflow's *server_url* input) to point the app at a preview deployment. After changing the icon or the siren, run `npm run native:assets` (writes the Android and iOS icons and siren).
+
+## iOS app
+
+`ios/` is the same [Capacitor](https://capacitorjs.com) app for iPhone and iPad: it loads the live website, so all three (web, Android, iOS) share one codebase. On top of the website it adds:
+
+- **Siren with the phone locked:** urgent flood alerts (high, danger) arrive through Firebase Cloud Messaging and Apple Push as *Time Sensitive* notifications that play a 29.5-second siren from the app. They break through Focus modes and notification summaries.
+- **SOS location in the background:** location keeps going to rescuers with the screen locked (iOS shows a blue location indicator).
+- **In-app siren without a tap,** and audible even with the ring/silent switch on silent while the app is open.
+- **Phone setup card** (profile page): checks notifications, opens the app's settings, and explains the iPhone settings apps can't read.
+
+Push uses `@capacitor-firebase/messaging` on iOS (it turns the Apple token into an FCM token, so the server sends to both platforms the same way) and `@capacitor/push-notifications` on Android. `capacitor.config.ts` keeps each platform to its own plugin.
+
+**What you need:** an [Apple Developer Program](https://developer.apple.com/programs/) membership (USD 99/year). Apple only lets iPhones install apps signed by a developer account, through TestFlight or the App Store; there is no equivalent of installing an APK file.
+
+**Build and install on iPhones (TestFlight), one-time setup:**
+1. In [App Store Connect](https://appstoreconnect.apple.com) → Apps → **+** → New App: platform iOS, name *JalSuraksha*, bundle ID `np.jalsuraksha.app` (register it under Certificates, Identifiers & Profiles → Identifiers if it is not offered; tick *Push Notifications* and *Time Sensitive Notifications*), SKU `jalsuraksha`.
+2. App Store Connect → Users and Access → Integrations → App Store Connect API → **Generate API Key** with the **Admin** role (needed for automatic signing). Download the `.p8` file (only possible once).
+3. Add four repository secrets (GitHub → Settings → Secrets and variables → Actions): `APP_STORE_CONNECT_KEY_P8` (the whole `.p8` file), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` (shown above the keys list) and `IOS_TEAM_ID` (Membership details on developer.apple.com).
+4. Run the *iOS app* workflow (Actions → iOS app → Run workflow). It signs the app automatically and uploads it to App Store Connect. After Apple's processing (usually 5–30 minutes) the build appears in TestFlight: add testers there, and they install it with Apple's TestFlight app.
+
+Without those secrets the workflow still compiles the app for the iOS Simulator on every change (artifact `jalsuraksha-ios-simulator`), which checks that it builds.
+
+**Turn on lock-screen siren alerts (Firebase, one-time):**
+1. In the same Firebase project as the Android app, add an iOS app with bundle ID `np.jalsuraksha.app` and download `GoogleService-Info.plist`. Save its contents as the repository secret `GOOGLE_SERVICE_INFO_PLIST`.
+2. On developer.apple.com → Certificates, Identifiers & Profiles → Keys, create a key with **Apple Push Notifications service (APNs)** and download the `.p8`. In Firebase → Project settings → Cloud Messaging → Apple app configuration, upload it as the APNs authentication key, with its Key ID and your Team ID.
+3. `FIREBASE_SERVICE_ACCOUNT` in Vercel is shared with Android; nothing else to set on the server.
+
+To build locally you need a Mac with Xcode 16 or later and Node 24: `npx cap sync ios && npx cap open ios`, then pick your team under Signing & Capabilities and run on a connected iPhone.
+
+**iPhone limits:** notification sounds follow the ring/silent switch, so a phone on silent shows the alarm without the siren. Apple's *Critical Alerts* (which ring on silent) need a special entitlement that Apple grants to approved public-safety apps; apply at developer.apple.com/contact/request/notifications-critical-alerts-entitlement once the app is in use with the municipality. A notification sound plays once (up to 30 seconds); it does not repeat like Android's.
 
 ## Deployment
 
@@ -450,8 +481,8 @@ as you go (steps 1–3 are just screens to show).
 - Locations are approximate. Shelter and team names are illustrative and phone numbers are fake.
 - Real SMS login codes need Twilio credentials (`TWILIO_*`); without them, development prints codes to the dev terminal and production refuses honestly. Test numbers always work.
 - No telecom SMS fallback gateway is connected; only the parser and endpoint exist.
-- In a browser, GPS stops once the phone is locked or the page is closed, so the web app keeps the screen on during an SOS. The Android app tracks in the background.
-- Web pages cannot play their own siren from a fully closed app. With the app closed, a locked phone uses the device's notification sound, repeated for urgent alerts. iPhones need the app added to the Home Screen (iOS 16.4+) for lock-screen alerts. The in-app siren needs one tap per visit before browsers allow sound.
+- In a browser, GPS stops once the phone is locked or the page is closed, so the web app keeps the screen on during an SOS. The Android and iOS apps track in the background.
+- Web pages cannot play their own siren from a fully closed app. With the app closed, a locked phone uses the device's notification sound, repeated for urgent alerts. In a browser, iPhones need the site added to the Home Screen (iOS 16.4+) for lock-screen alerts; the iOS app plays the siren instead (see [iOS app](#ios-app)), except when the phone is on silent. The in-app siren needs one tap per visit before browsers allow sound.
 - The SOS priority score orders the queue. It never decides who deserves rescue, and operators review every request.
 
 ## Future improvements

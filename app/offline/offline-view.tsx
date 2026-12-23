@@ -28,7 +28,7 @@ export function OfflineView() {
 
   const { t, timeAgo } = useI18n();
   return (
-    <div className="mx-auto grid min-h-dvh max-w-md content-start gap-4 bg-background p-4">
+    <div className="mx-auto grid min-h-dvh max-w-md content-start gap-4 bg-background p-4 pt-[calc(1rem+env(safe-area-inset-top))]">
       <Logo />
       <div className="flex items-start gap-3 rounded-2xl bg-slate-900 p-4 text-white">
         <WifiOff className="mt-0.5 size-6 shrink-0 text-amber-300" aria-hidden />

@@ -25,13 +25,15 @@
     "routing:down": "docker compose -f docker-compose.routing.yml down",
     "routing:logs": "docker logs -f jalsuraksha-valhalla",
     "android:sync": "cap sync android",
-    "android:assets": "node scripts/generate-android-assets.mjs",
+    "native:assets": "node scripts/generate-native-assets.mjs",
     "android:apk": "cap sync android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@capacitor-community/background-geolocation": "^2.0.1",
+    "@capacitor-firebase/messaging": "^9.0.0",
     "@capacitor/android": "^9.2.0",
     "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.1",
     "@capacitor/push-notifications": "^9.0.2",
     "@hookform/resolvers": "^5.9.1",
     "@supabase/ssr": "^0.12.7",

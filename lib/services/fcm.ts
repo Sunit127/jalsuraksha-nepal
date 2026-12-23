@@ -73,11 +73,17 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
 
 export type FcmAlert = { title: string; body: string; tag: string; url: string; urgent: boolean; alertId: string };
 
+/** iOS: the siren in the app bundle (ios/App/App/siren.wav, under 30 s as iOS requires). */
+export const IOS_SIREN = "siren.wav";
+
 /**
- * A notification message, so Android shows it on the siren channel even when
- * the app is closed; `data` carries what the app needs when it is open/tapped.
+ * A notification message, so the phone shows and rings it even when the app
+ * is closed; `data` carries what the app needs when it is open/tapped.
+ *  - Android: the siren channel ("flood-alarm") at max priority.
+ *  - iOS (APNs via FCM): urgent alerts play the siren and are time-sensitive,
+ *    so they break through Focus and notification summaries.
  */
-export function fcmMessage(token: string, alert: FcmAlert, ttlSeconds: number) {
+export function fcmMessage(token: string, alert: FcmAlert, ttlSeconds: number, now = Date.now()) {
   return {
     message: {
       token,
@@ -93,6 +99,22 @@ export function fcmMessage(token: string, alert: FcmAlert, ttlSeconds: number) {
           visibility: "PUBLIC",
           default_sound: false,
           sound: "siren",
+        },
+      },
+      apns: {
+        headers: {
+          "apns-priority": "10",
+          "apns-push-type": "alert",
+          "apns-expiration": String(Math.floor(now / 1000) + ttlSeconds),
+          // Same tag replaces the earlier notification for this alert (like Android's tag).
+          "apns-collapse-id": alert.tag.slice(0, 64),
+        },
+        payload: {
+          aps: {
+            sound: alert.urgent ? IOS_SIREN : "default",
+            "interruption-level": alert.urgent ? "time-sensitive" : "active",
+            "thread-id": "flood-alerts",
+          },
         },
       },
     },

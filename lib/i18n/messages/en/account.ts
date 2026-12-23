@@ -90,6 +90,12 @@ export const account = {
     testFailed: "Could not send the test. Check your internet connection and try again.",
     testUnavailable: "The test needs notifications to be allowed. Open the app once with internet, allow notifications, then try again.",
     testMissed: "Didn't ring? Fix any red item above, then follow the step for your phone below.",
+    openSettings: "Open Settings",
+    testMissedIos: "Didn't ring? Check the iPhone settings below, and make sure the side switch is not on silent.",
+    iosTitle: "iPhone settings",
+    ios: "Settings → Notifications → JalSuraksha: turn on Allow Notifications, Sounds, Lock Screen and Time Sensitive Notifications. If you use a Focus, allow JalSuraksha in it.",
+    iosSilent: "Keep the ring/silent switch on ring: iPhone silences notification sounds when it is on silent.",
+    locationIos: "During an SOS, allow location \"Always\" so rescuers keep seeing you when the screen is off.",
     recheck: "Check again",
     makerTitle: "Extra step for {maker} phones",
     maker: {

@@ -22,7 +22,7 @@ on:
       - "capacitor.config.ts"
       - "package.json"
       - "package-lock.json"
-      - "scripts/generate-android-assets.mjs"
+      - "scripts/generate-native-assets.mjs"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
@@ -31,7 +31,7 @@ on:
       - "capacitor.config.ts"
       - "package.json"
       - "package-lock.json"
-      - "scripts/generate-android-assets.mjs"
+      - "scripts/generate-native-assets.mjs"
       - ".github/workflows/android.yml"
   workflow_dispatch:
     inputs:
