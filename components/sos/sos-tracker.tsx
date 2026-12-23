@@ -30,13 +30,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { EMERGENCY_CONTACTS, SAFETY_INSTRUCTIONS } from "@/lib/demo/scenario";
-import { PRIORITY_DISCLAIMER, SITUATION_LABEL, type PriorityFactor } from "@/lib/risk-engine/sos-priority";
+import { useI18n } from "@/components/i18n/i18n-provider";
+import { EMERGENCY_CONTACTS } from "@/lib/demo/scenario";
+import type { TFunction } from "@/lib/i18n/translate";
+import { SITUATION_LABEL, type PriorityFactor } from "@/lib/risk-engine/sos-priority";
 import { getSupabaseBrowserClient, prepareRealtime } from "@/lib/supabase/client";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { formatClock, timeAgo } from "@/lib/utilities/format";
+import { formatClock } from "@/lib/utilities/format";
 import { sharesLiveLocation, syncAccountSos, tokenForRef } from "@/lib/utilities/my-sos";
-import { ASSIGNMENT_STATUS_LABEL, CITIZEN_TIMELINE, isSosOpen } from "@/lib/utilities/status";
+import { CITIZEN_TIMELINE, isSosOpen } from "@/lib/utilities/status";
 import { cn } from "@/lib/utils";
 import type { AssignmentStatus, PriorityLevel, SosSituation, SosStatus } from "@/types/domain";
 
@@ -76,6 +78,27 @@ type TrackResponse = {
 
 const POLL_MS = 6000;
 
+const SITUATION_BY_LABEL = Object.fromEntries(Object.entries(SITUATION_LABEL).map(([k, v]) => [v, k]));
+
+/**
+ * Priority factors are stored with English labels; show them in the reader's
+ * language when they match a known pattern (otherwise as stored).
+ */
+export function priorityFactorLabel(label: string, t: TFunction): string {
+  const situation = SITUATION_BY_LABEL[label];
+  if (situation) return t(`sos.situation.${situation as SosSituation}`);
+  if (label === "Injury reported") return t("sos.tracker.factor.injury");
+  let m = /^(\d+) child(?:ren)?$/.exec(label);
+  if (m) return t("sos.tracker.factor.children", { count: Number(m[1]) });
+  m = /^(\d+) elderly (?:person|people)$/.exec(label);
+  if (m) return t("sos.tracker.factor.elderly", { count: Number(m[1]) });
+  m = /^(\d+) people in group$/.exec(label);
+  if (m) return t("sos.tracker.factor.people", { count: Number(m[1]) });
+  m = /^Inside (SAFE|WATCH|HIGH|DANGER) flood-risk zone$/.exec(label);
+  if (m) return t("sos.tracker.factor.zone", { level: t(`common.risk.${m[1].toLowerCase() as "safe" | "watch" | "high" | "danger"}`) });
+  return label;
+}
+
 /** First time each timeline step was reached, from the status history. */
 function stepTimes(history: TrackResponse["history"]) {
   const times: Record<string, string> = {};
@@ -97,6 +120,12 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
   const [shareLive, setShareLive] = useState(false);
   // Looking up the signed-in account's own SOS when this device has no code.
   const [lookingUp, setLookingUp] = useState(!tokenFromUrl);
+  const { t, timeAgo, num } = useI18n();
+  // Read inside polling callbacks, so a language switch applies at once.
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading browser-only storage after mount
@@ -126,7 +155,7 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
         cache: "no-store",
       });
       if (!res.ok) {
-        setError(res.status === 404 ? "We could not find this SOS on this device." : "Status temporarily unavailable — retrying…");
+        setError(res.status === 404 ? tRef.current("sos.tracker.notFound") : tRef.current("sos.tracker.unavailable"));
         return;
       }
       const json = (await res.json()) as TrackResponse;
@@ -134,18 +163,19 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
       setData(json);
       const prev = lastStatus.current;
       if (prev && prev !== json.sos.status) {
-        const team = json.assignment?.rescue_teams?.call_sign;
+        const team = json.assignment?.rescue_teams?.call_sign ?? "";
+        const tt = tRef.current;
         const msg =
           json.sos.status === "assigned" || json.sos.status === "accepted"
-            ? `Rescue team ${team ?? ""} assigned`
+            ? tt("sos.tracker.toastAssigned", { team })
             : json.sos.status === "en_route"
-              ? `Rescue Team ${team ?? ""} dispatched`
+              ? tt("sos.tracker.toastDispatched", { team })
               : json.sos.status === "arrived"
-                ? `Rescue Team ${team ?? ""} has arrived`
+                ? tt("sos.tracker.toastArrived", { team })
                 : json.sos.status === "resolved"
-                  ? "Rescue completed"
+                  ? tt("sos.tracker.toastCompleted")
                   : json.sos.status === "acknowledged"
-                    ? "Control centre has your SOS"
+                    ? tt("sos.tracker.toastAcknowledged")
                     : null;
         if (msg) {
           toast.success(msg);
@@ -155,7 +185,7 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
       }
       lastStatus.current = json.sos.status;
     } catch {
-      setError("Connection lost — retrying…");
+      setError(tRef.current("sos.tracker.connectionLost"));
     }
   }, [reference, token]);
 
@@ -208,10 +238,10 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
         body: JSON.stringify({ ref: reference, token }),
       });
       if (!res.ok) throw new Error();
-      toast.success("Marked safe. The control centre has been informed.");
+      toast.success(t("sos.tracker.markedSafe"));
       await load();
     } catch {
-      toast.error("Could not update your SOS. Please try again or call 100.");
+      toast.error(t("sos.tracker.markSafeFailed"));
     } finally {
       setCancelling(false);
     }
@@ -220,7 +250,7 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
   if (!token && lookingUp) {
     return (
       <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
-        <Loader2 className="size-5 animate-spin" /> Loading SOS status…
+        <Loader2 className="size-5 animate-spin" /> {t("sos.tracker.loading")}
       </div>
     );
   }
@@ -228,12 +258,8 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
   if (!token) {
     return (
       <Alert variant="warning">
-        <AlertTitle>Tracking link incomplete</AlertTitle>
-        <AlertDescription>
-          This device does not have the tracking code for {reference}. Your request is still with the
-          control centre. Sign in with the account that sent it, open the link shown right after sending, or
-          call 100.
-        </AlertDescription>
+        <AlertTitle>{t("sos.tracker.linkIncompleteTitle")}</AlertTitle>
+        <AlertDescription>{t("sos.tracker.linkIncomplete", { ref: reference })}</AlertDescription>
       </Alert>
     );
   }
@@ -246,7 +272,7 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
       </Alert>
     ) : (
       <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
-        <Loader2 className="size-5 animate-spin" /> Loading SOS status…
+        <Loader2 className="size-5 animate-spin" /> {t("sos.tracker.loading")}
       </div>
     );
   }
@@ -273,26 +299,28 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
           </span>
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight">
-              {sos.status === "resolved" ? "RESCUE COMPLETED" : cancelled ? "SOS CLOSED" : "SOS SENT"}
+              {sos.status === "resolved" ? t("sos.tracker.completed") : cancelled ? t("sos.tracker.closed") : t("sos.tracker.sent")}
             </h1>
             <p className="text-sm text-white">
-              {cancelled ? "You reported that you are safe." : `Sent ${timeAgo(sos.created_at)} · ${formatClock(sos.created_at)} NPT`}
+              {cancelled
+                ? t("sos.tracker.reportedSafe")
+                : t("sos.tracker.sentAt", { ago: timeAgo(sos.created_at), time: `${num(formatClock(sos.created_at))} ${t("common.npt")}` })}
             </p>
           </div>
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl bg-black/15 p-3">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-white">Emergency reference</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-white">{t("sos.tracker.reference")}</p>
             <p className="whitespace-nowrap text-lg font-bold tabular sm:text-xl" data-testid="sos-reference">{sos.reference_code}</p>
           </div>
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-white">Current priority</p>
-            <p className="text-xl font-bold" data-testid="sos-priority">{sos.effective_priority.toUpperCase()}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-white">{t("sos.tracker.priority")}</p>
+            <p className="text-xl font-bold" data-testid="sos-priority">{t(`common.priority.${sos.effective_priority}`)}</p>
           </div>
         </div>
         <p className="mt-2 flex items-center gap-1.5 text-[11px] text-white">
           <span className={cn("size-1.5 rounded-full", live ? "bg-emerald-300" : "bg-white/60")} />
-          {live ? "Live updates connected" : `Updating every ${POLL_MS / 1000} s`}
+          {live ? t("sos.tracker.liveConnected") : t("sos.tracker.polling", { seconds: POLL_MS / 1000 })}
           {error && ` · ${error}`}
         </p>
       </section>
@@ -301,24 +329,24 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
 
       {team && !closed && (
         <section className="rounded-2xl border-2 border-info bg-info-soft p-4 text-info-ink" data-testid="team-card">
-          <p className="label-caps">Rescue team assigned</p>
+          <p className="label-caps">{t("sos.tracker.teamAssigned")}</p>
           <div className="mt-1 flex items-center justify-between gap-3">
             <p className="flex items-center gap-2 text-xl font-bold">
-              <Truck className="size-6" aria-hidden /> Team {team.call_sign}
+              <Truck className="size-6" aria-hidden /> {t("sos.tracker.team", { team: team.call_sign })}
             </p>
             <span className="rounded-lg bg-info px-2.5 py-1 text-xs font-bold uppercase tracking-wide text-white">
-              {ASSIGNMENT_STATUS_LABEL[assignment!.status]}
+              {t(`sos.assignment.${assignment!.status}`)}
             </span>
           </div>
           <p className="mt-1 text-sm">
-            {team.name} · {team.personnel_count} personnel · {team.equipment.join(", ")}
+            {t("sos.tracker.teamDetails", { name: team.name, count: team.personnel_count, equipment: team.equipment.join(", ") })}
           </p>
           <p className="mt-2 text-sm font-medium">
             {assignment!.status === "en_route"
-              ? `Rescue Team ${team.call_sign} dispatched — stay where you are and make yourself visible.`
+              ? t("sos.tracker.teamEnRoute", { team: team.call_sign })
               : assignment!.status === "arrived" || assignment!.status === "in_progress"
-                ? `Rescue Team ${team.call_sign} has arrived. Follow the team's instructions.`
-                : "The team is preparing to leave."}
+                ? t("sos.tracker.teamArrived", { team: team.call_sign })
+                : t("sos.tracker.teamPreparing")}
           </p>
         </section>
       )}
@@ -335,8 +363,8 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
       )}
 
       <section className="rounded-2xl border bg-card p-4">
-        <h2 className="text-sm font-semibold">Status</h2>
-        <ol className="mt-3 grid gap-0" aria-label="SOS status timeline">
+        <h2 className="text-sm font-semibold">{t("sos.tracker.status")}</h2>
+        <ol className="mt-3 grid gap-0" aria-label={t("sos.tracker.timeline")}>
           {CITIZEN_TIMELINE.map((step, i) => {
             const reached = Boolean(times[step.key]) || step.reachedBy.includes(sos.status);
             const current =
@@ -358,70 +386,70 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className={cn("text-sm font-semibold", !reached && "text-muted-foreground")}>
-                    {step.label}
-                    {step.key === "assigned" && team && reached && ` — Team ${team.call_sign}`}
-                    <span className="sr-only">{reached ? " (done)" : " (pending)"}</span>
+                    {t(`sos.tracker.steps.${step.key as "received" | "notified" | "assigned" | "dispatched" | "arrived" | "completed"}`)}
+                    {step.key === "assigned" && team && reached && ` — ${t("sos.tracker.team", { team: team.call_sign })}`}
+                    <span className="sr-only">{reached ? t("sos.tracker.done") : t("sos.tracker.pending")}</span>
                   </p>
                   {times[step.key] && (
-                    <p className="text-xs text-muted-foreground">{formatClock(times[step.key])} NPT</p>
+                    <p className="text-xs text-muted-foreground">{num(formatClock(times[step.key]))} {t("common.npt")}</p>
                   )}
                 </div>
               </li>
             );
           })}
         </ol>
-        {cancelled && <p className="mt-3 text-sm text-muted-foreground">Closed — you reported you are safe.</p>}
+        {cancelled && <p className="mt-3 text-sm text-muted-foreground">{t("sos.tracker.closedNote")}</p>}
       </section>
 
       <section className="rounded-2xl border bg-card p-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">Priority recommendation</h2>
+          <h2 className="text-sm font-semibold">{t("sos.tracker.priorityTitle")}</h2>
           <PriorityBadge level={sos.effective_priority} overridden={Boolean(sos.operator_priority_override)} />
         </div>
         <ul className="mt-2 grid gap-1 text-sm">
           {sos.priority_factors.map((f) => (
             <li key={f.label} className="flex justify-between gap-3">
-              <span>{f.label}</span>
-              <span className="font-semibold tabular">+{f.points}</span>
+              <span>{priorityFactorLabel(f.label, t)}</span>
+              <span className="font-semibold tabular">+{num(f.points)}</span>
             </li>
           ))}
           <li className="flex justify-between gap-3 border-t pt-1 font-semibold">
-            <span>Score</span>
-            <span className="tabular">{sos.priority_score}</span>
+            <span>{t("sos.tracker.score")}</span>
+            <span className="tabular">{num(sos.priority_score)}</span>
           </li>
         </ul>
         {sos.operator_priority_override && (
-          <p className="mt-2 text-xs text-muted-foreground">Priority reviewed and set by the control centre.</p>
+          <p className="mt-2 text-xs text-muted-foreground">{t("sos.tracker.reviewed")}</p>
         )}
         <p className="mt-3 flex gap-2 text-xs text-muted-foreground">
-          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden /> {PRIORITY_DISCLAIMER}
+          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden /> {t("sos.tracker.disclaimer")}
         </p>
       </section>
 
       <section className="grid grid-cols-3 gap-2 text-center text-xs">
         <div className="rounded-xl border bg-card p-2">
           <Users className="mx-auto size-4 text-muted-foreground" aria-hidden />
-          <p className="mt-1 text-lg font-bold tabular">{sos.people_count}</p>
-          <p className="text-muted-foreground">people</p>
+          <p className="mt-1 text-lg font-bold tabular">{num(sos.people_count)}</p>
+          <p className="text-muted-foreground">{t("sos.tracker.people")}</p>
         </div>
         <div className="rounded-xl border bg-card p-2">
-          <p className="text-lg font-bold tabular">{sos.children_count}/{sos.elderly_count}</p>
-          <p className="text-muted-foreground">children / elderly</p>
+          <p className="text-lg font-bold tabular">{num(`${sos.children_count}/${sos.elderly_count}`)}</p>
+          <p className="text-muted-foreground">{t("sos.tracker.childrenElderly")}</p>
         </div>
         <div className="rounded-xl border bg-card p-2">
-          <p className="text-sm font-bold">{sos.injured ? "Injured" : "No injury"}</p>
-          <p className="text-muted-foreground">{SITUATION_LABEL[sos.situation]}</p>
+          <p className="text-sm font-bold">{sos.injured ? t("sos.tracker.injured") : t("sos.tracker.noInjury")}</p>
+          <p className="text-muted-foreground">{t(`sos.situation.${sos.situation}`)}</p>
         </div>
       </section>
 
       {!closed && (
         <section className="rounded-2xl border bg-card p-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <LifeBuoy className="size-4" aria-hidden /> While you wait
+            <LifeBuoy className="size-4" aria-hidden /> {t("sos.tracker.whileWait")}
           </h2>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-foreground/85">
-            {SAFETY_INSTRUCTIONS.slice(0, 4).map((s) => (
-              <li key={s}>{s}</li>
+            {(["t1", "t2", "t3", "t4"] as const).map((k) => (
+              <li key={k}>{t(`sos.tips.${k}`)}</li>
             ))}
           </ul>
         </section>
@@ -434,7 +462,7 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
           <Button key={c.number} asChild variant="outline" className="h-auto flex-col py-2">
             <a href={`tel:${c.number}`}>
               <span className="flex items-center gap-1 text-base font-bold"><Phone className="size-4" aria-hidden />{c.number}</span>
-              <span className="text-[11px] font-normal text-muted-foreground">{c.name}</span>
+              <span className="text-[11px] font-normal text-muted-foreground">{t(`common.contacts.${c.number as "100" | "101" | "102"}`)}</span>
             </a>
           </Button>
         ))}
@@ -444,24 +472,21 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
         <Dialog>
           <DialogTrigger asChild>
             <Button variant="safe" size="lg" className="w-full">
-              <ShieldCheck /> I am safe now
+              <ShieldCheck /> {t("sos.tracker.safe")}
             </Button>
           </DialogTrigger>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Mark yourself safe?</DialogTitle>
-              <DialogDescription>
-                This closes {sos.reference_code} and frees the rescue team for other people. Only do this if
-                everyone in your group is safe.
-              </DialogDescription>
+              <DialogTitle>{t("sos.tracker.safeTitle")}</DialogTitle>
+              <DialogDescription>{t("sos.tracker.safeBody", { ref: sos.reference_code })}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <DialogClose asChild>
-                <Button variant="outline">Keep SOS open</Button>
+                <Button variant="outline">{t("sos.tracker.keepOpen")}</Button>
               </DialogClose>
               <DialogClose asChild>
                 <Button variant="safe" onClick={markSafe} disabled={cancelling}>
-                  {cancelling ? <Loader2 className="animate-spin" /> : <ShieldCheck />} Yes, we are safe
+                  {cancelling ? <Loader2 className="animate-spin" /> : <ShieldCheck />} {t("sos.tracker.yesSafe")}
                 </Button>
               </DialogClose>
             </DialogFooter>
@@ -471,7 +496,7 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
 
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <SosStatusBadge status={sos.status} />
-        <Link href="/citizen/route" className="font-semibold text-primary">Find safe route →</Link>
+        <Link href="/citizen/route" className="font-semibold text-primary">{t("sos.tracker.route")}</Link>
       </div>
     </div>
   );

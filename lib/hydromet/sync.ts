@@ -236,7 +236,10 @@ async function applyGaugeAlerts(admin: Admin, stations: HydrometStation[], now: 
       title: `${s.name}: river above ${label} level`,
       description: `DHM gauge reads ${water.toFixed(2)} m at ${npt(s.observed_at!)} NPT (warning ${warning.toFixed(1)} m${
         danger !== null ? `, danger ${danger.toFixed(1)} m` : ""
-      }). Trend: ${(s.trend ?? "unknown").toLowerCase()}. Stay away from the river bank and be ready to move to higher ground.`,
+      }). Trend: ${(s.trend ?? "unknown").toLowerCase()}. Stay away from the river bank and be ready to move to higher ground.\n\n${
+        // The server does not know each reader's language, so official gauge alerts carry both.
+        `${s.name}: नदी ${level === "danger" ? "खतरा" : "चेतावनी"} तहभन्दा माथि (${water.toFixed(2)} मि.)। नदी किनारबाट टाढा रहनुहोस् र अग्लो ठाउँमा जान तयार रहनुहोस्।`
+      }`,
       severity: (level === "danger" ? "danger" : "high") as Database["public"]["Enums"]["alert_severity"],
       source: "DHM river gauge (hydrology.gov.np via BIPAD)",
       source_type: "official" as const,

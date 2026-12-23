@@ -25,7 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { HAZARD_TYPE_LABEL } from "@/lib/utilities/format";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 import { ALLOWED_IMAGE_TYPES, MAX_UPLOAD_BYTES } from "@/lib/validation/schemas";
 import type { HazardSeverity, HazardType } from "@/types/domain";
@@ -40,16 +40,17 @@ const TYPES: { key: HazardType; icon: typeof Zap }[] = [
   { key: "other", icon: CircleAlert },
 ];
 
-const SEVERITIES: { key: HazardSeverity; label: string; tone: string }[] = [
-  { key: "low", label: "Low", tone: "data-[on=true]:bg-info data-[on=true]:text-white" },
-  { key: "medium", label: "Medium", tone: "data-[on=true]:bg-watch data-[on=true]:text-slate-900" },
-  { key: "high", label: "High", tone: "data-[on=true]:bg-high data-[on=true]:text-white" },
-  { key: "critical", label: "Critical", tone: "data-[on=true]:bg-danger data-[on=true]:text-white" },
+const SEVERITIES: { key: HazardSeverity; tone: string }[] = [
+  { key: "low", tone: "data-[on=true]:bg-info data-[on=true]:text-white" },
+  { key: "medium", tone: "data-[on=true]:bg-watch data-[on=true]:text-slate-900" },
+  { key: "high", tone: "data-[on=true]:bg-high data-[on=true]:text-white" },
+  { key: "critical", tone: "data-[on=true]:bg-danger data-[on=true]:text-white" },
 ];
 
 export function HazardReportForm() {
   const router = useRouter();
   const { location } = useCitizenData();
+  const { t, tv, locale } = useI18n();
   const [type, setType] = useState<HazardType | null>(null);
   const [severity, setSeverity] = useState<HazardSeverity>("medium");
   const [locationName, setLocationName] = useState("");
@@ -63,16 +64,16 @@ export function HazardReportForm() {
   function pickPhoto(file?: File) {
     setError(null);
     if (!file) return setPhoto(null);
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) return setError("Use a JPEG, PNG or WebP photo.");
-    if (file.size > MAX_UPLOAD_BYTES) return setError("Photo must be smaller than 5 MB.");
+    if (!ALLOWED_IMAGE_TYPES.includes(file.type as (typeof ALLOWED_IMAGE_TYPES)[number])) return setError(t("sos.form.photoType"));
+    if (file.size > MAX_UPLOAD_BYTES) return setError(t("sos.form.photoSize"));
     setPhoto(file);
   }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!type) return setError("Choose what kind of hazard you see.");
-    if (!location.location) return setError("We need your location to place the report on the map.");
+    if (!type) return setError(t("account.report.chooseType"));
+    if (!location.location) return setError(t("account.report.needLocation"));
 
     startTransition(async () => {
       let photoUrl: string | undefined;
@@ -83,7 +84,7 @@ export function HazardReportForm() {
         const res = await fetch("/api/uploads", { method: "POST", body }).catch(() => null);
         const json = res ? await res.json().catch(() => null) : null;
         if (res?.ok && json?.url) photoUrl = json.url;
-        else toast.warning(json?.error ?? "Image upload failed — sending the report without a photo.");
+        else toast.warning(t("account.report.photoFailed"));
       }
       const res = await submitHazardReport({
         type,
@@ -94,9 +95,13 @@ export function HazardReportForm() {
         description: description || undefined,
         photoUrl,
       });
-      if (!res.ok) return setError(res.error);
-      setDone({ message: res.message ?? "Reported.", grouped: Boolean(res.data?.groupedWith) });
-      toast.success("Hazard reported");
+      if (!res.ok) return setError(tv(res.error) ?? res.error);
+      const grouped = Boolean(res.data?.groupedWith);
+      setDone({
+        message: locale === "en" && res.message ? res.message : t(grouped ? "account.report.grouped" : "account.report.thanksBody"),
+        grouped,
+      });
+      toast.success(t("account.report.reported"));
     });
   }
 
@@ -105,13 +110,13 @@ export function HazardReportForm() {
       <div className="grid gap-4 py-6 text-center">
         <CheckCircle2 className="mx-auto size-12 text-safe" aria-hidden />
         <div>
-          <h2 className="text-xl font-bold">Thank you</h2>
+          <h2 className="text-xl font-bold">{t("account.report.thanks")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{done.message}</p>
         </div>
         <div className="grid gap-2">
-          <Button onClick={() => router.push("/citizen/map")}>View on map</Button>
+          <Button onClick={() => router.push("/citizen/map")}>{t("account.report.viewMap")}</Button>
           <Button variant="outline" onClick={() => { setDone(null); setType(null); setDescription(""); setLocationName(""); setPhoto(null); }}>
-            Report another hazard
+            {t("account.report.another")}
           </Button>
         </div>
       </div>
@@ -121,38 +126,38 @@ export function HazardReportForm() {
   return (
     <form onSubmit={submit} className="grid gap-5" noValidate>
       <div>
-        <h1 className="text-xl font-bold">Report a hazard</h1>
+        <h1 className="text-xl font-bold">{t("account.report.title")}</h1>
         <p className="text-sm text-muted-foreground">
-          Your report helps neighbours avoid danger and updates evacuation routes. Reports near an existing one are grouped.
+          {t("account.report.intro")}
         </p>
       </div>
 
       <fieldset className="grid gap-2">
-        <legend className="mb-2 text-sm font-semibold">What do you see?</legend>
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Hazard type">
-          {TYPES.map((t) => (
+        <legend className="mb-2 text-sm font-semibold">{t("account.report.what")}</legend>
+        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label={t("account.report.type")}>
+          {TYPES.map((h) => (
             <button
-              key={t.key}
+              key={h.key}
               type="button"
               role="radio"
-              aria-checked={type === t.key}
-              onClick={() => setType(t.key)}
+              aria-checked={type === h.key}
+              onClick={() => setType(h.key)}
               className={cn(
                 "flex min-h-16 cursor-pointer items-center gap-2 rounded-xl border p-3 text-left text-sm font-semibold transition",
-                type === t.key ? "border-primary bg-accent ring-2 ring-primary" : "bg-card hover:bg-accent",
-                t.key === "other" && "col-span-2",
+                type === h.key ? "border-primary bg-accent ring-2 ring-primary" : "bg-card hover:bg-accent",
+                h.key === "other" && "col-span-2",
               )}
             >
-              <t.icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-              {HAZARD_TYPE_LABEL[t.key]}
+              <h.icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+              {t(`common.hazardType.${h.key}`)}
             </button>
           ))}
         </div>
       </fieldset>
 
       <fieldset className="grid gap-2">
-        <legend className="mb-2 text-sm font-semibold">How severe?</legend>
-        <div className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1" role="radiogroup" aria-label="Severity">
+        <legend className="mb-2 text-sm font-semibold">{t("account.report.severe")}</legend>
+        <div className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1" role="radiogroup" aria-label={t("account.report.severity")}>
           {SEVERITIES.map((s) => (
             <button
               key={s.key}
@@ -163,46 +168,46 @@ export function HazardReportForm() {
               onClick={() => setSeverity(s.key)}
               className={cn("h-10 cursor-pointer rounded-lg text-sm font-semibold transition", s.tone)}
             >
-              {s.label}
+              {t(`common.hazardSeverity.${s.key}`)}
             </button>
           ))}
         </div>
       </fieldset>
 
       <section className="grid gap-2">
-        <p className="text-sm font-semibold">Location</p>
+        <p className="text-sm font-semibold">{t("account.report.location")}</p>
         <LocationChip />
-        <Label htmlFor="hz-place" className="sr-only">Place name</Label>
-        <Input id="hz-place" placeholder="Place name or landmark (optional)" value={locationName} maxLength={120} onChange={(e) => setLocationName(e.target.value)} />
+        <Label htmlFor="hz-place" className="sr-only">{t("account.report.placeName")}</Label>
+        <Input id="hz-place" placeholder={t("account.report.placePlaceholder")} value={locationName} maxLength={120} onChange={(e) => setLocationName(e.target.value)} />
       </section>
 
       <section className="grid gap-2">
-        <Label htmlFor="hz-desc" className="text-sm font-semibold">Details <span className="font-normal text-muted-foreground">(optional)</span></Label>
-        <Textarea id="hz-desc" rows={3} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Water knee-deep and rising across the road" />
-        <input ref={fileRef} id="hz-photo" aria-label="Attach a photo" type="file" accept={ALLOWED_IMAGE_TYPES.join(",")} capture="environment" className="sr-only" onChange={(e) => pickPhoto(e.target.files?.[0])} />
+        <Label htmlFor="hz-desc" className="text-sm font-semibold">{t("account.report.details")} <span className="font-normal text-muted-foreground">{t("common.optional")}</span></Label>
+        <Textarea id="hz-desc" rows={3} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("account.report.detailsPlaceholder")} />
+        <input ref={fileRef} id="hz-photo" aria-label={t("sos.form.attachPhoto")} type="file" accept={ALLOWED_IMAGE_TYPES.join(",")} capture="environment" className="sr-only" onChange={(e) => pickPhoto(e.target.files?.[0])} />
         {photo ? (
           <div className="flex items-center justify-between rounded-xl border bg-card px-3 py-2 text-sm">
             <span className="truncate">📷 {photo.name}</span>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove photo" onClick={() => { setPhoto(null); if (fileRef.current) fileRef.current.value = ""; }}>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={t("sos.form.removePhoto")} onClick={() => { setPhoto(null); if (fileRef.current) fileRef.current.value = ""; }}>
               <X />
             </Button>
           </div>
         ) : (
-          <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}><Camera /> Add a photo</Button>
+          <Button type="button" variant="outline" onClick={() => fileRef.current?.click()}><Camera /> {t("account.report.addPhoto")}</Button>
         )}
       </section>
 
       {error && (
         <Alert variant="destructive">
-          <AlertTitle>Report not sent</AlertTitle>
+          <AlertTitle>{t("account.report.notSent")}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
 
       <Button type="submit" size="lg" disabled={pending}>
-        {pending ? <Loader2 className="animate-spin" /> : <Send />} Submit report
+        {pending ? <Loader2 className="animate-spin" /> : <Send />} {t("account.report.submit")}
       </Button>
-      <p className="text-center text-xs text-muted-foreground">Never put yourself at risk to take a photo.</p>
+      <p className="text-center text-xs text-muted-foreground">{t("account.report.noRisk")}</p>
     </form>
   );
 }

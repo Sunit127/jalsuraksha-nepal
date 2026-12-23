@@ -3,10 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronRight, Radio, Siren, Truck } from "lucide-react";
-import { formatDistance } from "@/lib/utilities/geo";
 import { readMySos, syncAccountSos, type MySos } from "@/lib/utilities/my-sos";
-import { ASSIGNMENT_STATUS_LABEL, SOS_STATUS_LABEL } from "@/lib/utilities/status";
-import { timeAgo } from "@/lib/utilities/format";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import type { AssignmentStatus, SosStatus } from "@/types/domain";
 
 type Summary = {
@@ -29,6 +27,7 @@ const ACCOUNT_SYNC_EVERY = 6;
  */
 export function ActiveSosCard() {
   const [summary, setSummary] = useState<Summary | null>(null);
+  const { t, timeAgo, distance, num } = useI18n();
   const loads = useRef(0);
 
   const load = useCallback(async () => {
@@ -82,23 +81,23 @@ export function ActiveSosCard() {
         {summary.team ? <Truck className="size-6" aria-hidden /> : <Siren className="size-6" aria-hidden />}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-xs font-semibold uppercase tracking-wide">Your SOS {summary.ref}</span>
+        <span className="block text-xs font-semibold uppercase tracking-wide">{t("sos.active.yours", { ref: summary.ref })}</span>
         <span className="block text-base font-bold leading-snug">
           {!summary.team
-            ? `${SOS_STATUS_LABEL[summary.status]} — a rescue team will be assigned`
+            ? t("sos.active.waiting", { status: t(`common.sosStatus.${summary.status}`) })
             : onScene
-              ? `Team ${summary.team} has arrived`
+              ? t("sos.active.arrived", { team: summary.team })
               : loc
-                ? `Team ${summary.team} is ${formatDistance(loc.road?.distanceM ?? loc.distanceM)} away${loc.road ? ` · ~${loc.road.minutes} min` : ""}`
-                : `Team ${summary.team} · ${ASSIGNMENT_STATUS_LABEL[summary.assignment!]}`}
+                ? `${t("sos.active.away", { team: summary.team, distance: distance(loc.road?.distanceM ?? loc.distanceM) })}${loc.road ? t("sos.active.minutes", { min: num(loc.road.minutes) }) : ""}`
+                : t("sos.active.teamStatus", { team: summary.team, status: t(`sos.assignment.${summary.assignment!}`) })}
         </span>
         <span className="flex items-center gap-1 text-xs">
           {loc && !onScene ? (
             <>
-              <Radio className="size-3" aria-hidden /> Live position · {timeAgo(loc.updatedAt)} · tap to see the map and safe places
+              <Radio className="size-3" aria-hidden /> {t("sos.active.livePosition", { ago: timeAgo(loc.updatedAt) })}
             </>
           ) : (
-            "Tap to see the team, your status and safe places nearby"
+            t("sos.active.tap")
           )}
         </span>
       </span>

@@ -1,6 +1,7 @@
 "use client";
 
 import { Minus, Plus } from "lucide-react";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 
 /** Large +/− stepper, easy to use with wet or shaking hands. */
@@ -23,6 +24,7 @@ export function CounterField({
   max?: number;
   invalid?: boolean;
 }) {
+  const { t } = useI18n();
   const btn =
     "flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-xl border bg-card text-foreground transition active:scale-95 disabled:cursor-not-allowed disabled:opacity-40";
   return (
@@ -39,7 +41,7 @@ export function CounterField({
           className={btn}
           onClick={() => onChange(Math.max(min, value - 1))}
           disabled={value <= min}
-          aria-label={`Decrease ${label}`}
+          aria-label={t("sos.form.decrease", { label })}
         >
           <Minus className="size-5" aria-hidden />
         </button>
@@ -61,7 +63,7 @@ export function CounterField({
           className={btn}
           onClick={() => onChange(Math.min(max, value + 1))}
           disabled={value >= max}
-          aria-label={`Increase ${label}`}
+          aria-label={t("sos.form.increase", { label })}
         >
           <Plus className="size-5" aria-hidden />
         </button>

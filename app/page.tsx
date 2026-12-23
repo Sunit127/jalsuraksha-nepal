@@ -15,46 +15,32 @@ import { Logo } from "@/components/shared/logo";
 import { Button } from "@/components/ui/button";
 import { DEMO_MODE } from "@/lib/supabase/env";
 import monsoonResponseImage from "@/public/images/jalsuraksha-monsoon-response.png";
+import { LanguageSwitcher } from "@/components/i18n/language-switcher";
+import { getT } from "@/lib/i18n/server";
 
-const pillars = [
-  {
-    title: "Know the Risk",
-    icon: Gauge,
-    body: "Live alerts and a transparent, rule-based flood-risk score that shows exactly why an area is rated DANGER.",
-    tone: "text-high-ink bg-high-soft",
-  },
-  {
-    title: "Find Safety",
-    icon: MapPinned,
-    body: "Nearest shelter with space, and an evacuation route that re-routes around flooded roads and blocked bridges.",
-    tone: "text-safe-ink bg-safe-soft",
-  },
-  {
-    title: "Get Help",
-    icon: Siren,
-    body: "One-tap SOS without an account, prioritised for operators and dispatched to rescue teams with live status.",
-    tone: "text-danger-ink bg-danger-soft",
-  },
-];
+export default async function LandingPage() {
+  const { t } = await getT();
+  const pillars = [
+    { title: t("landing.pillars.knowTitle"), icon: Gauge, body: t("landing.pillars.knowBody"), tone: "text-high-ink bg-high-soft" },
+    { title: t("landing.pillars.findTitle"), icon: MapPinned, body: t("landing.pillars.findBody"), tone: "text-safe-ink bg-safe-soft" },
+    { title: t("landing.pillars.getTitle"), icon: Siren, body: t("landing.pillars.getBody"), tone: "text-danger-ink bg-danger-soft" },
+  ];
+  const flow = [
+    { icon: Radio, label: t("landing.flow.warnings") },
+    { icon: ShieldAlert, label: t("landing.flow.risk") },
+    { icon: Users, label: t("landing.flow.ops") },
+    { icon: Truck, label: t("landing.flow.dispatch") },
+    { icon: LifeBuoy, label: t("landing.flow.shelter") },
+  ];
+  const workspaces = [
+    { href: "/citizen", title: t("landing.ws.citizen"), desc: t("landing.ws.citizenDesc"), short: t("landing.ws.citizenShort") },
+    { href: "/dashboard", title: t("landing.ws.eoc"), desc: t("landing.ws.eocDesc"), short: t("landing.ws.eocShort") },
+    { href: "/rescue", title: t("landing.ws.rescue"), desc: t("landing.ws.rescueDesc"), short: t("landing.ws.rescueShort") },
+    ...(DEMO_MODE
+      ? [{ href: "/dashboard/demo", title: t("landing.ws.demo"), desc: t("landing.ws.demoDesc"), short: t("landing.ws.demoShort") }]
+      : []),
+  ];
 
-const flow = [
-  { icon: Radio, label: "Warnings & community reports" },
-  { icon: ShieldAlert, label: "Risk scoring & SOS triage" },
-  { icon: Users, label: "Operations centre" },
-  { icon: Truck, label: "Rescue dispatch" },
-  { icon: LifeBuoy, label: "Shelter & safety" },
-];
-
-const workspaces = [
-  { href: "/citizen", title: "Citizen app", desc: "Mobile: alerts, map, safe route, SOS, reports", short: "Alerts, map, safe route and SOS" },
-  { href: "/dashboard", title: "Emergency Operations Centre", desc: "Desktop: live incidents, triage, dispatch", short: "Live incidents, triage and dispatch" },
-  { href: "/rescue", title: "Rescue team console", desc: "Tablet/phone: missions and status updates", short: "Missions and field status updates" },
-  ...(DEMO_MODE
-    ? [{ href: "/dashboard/demo", title: "Presentation mode", desc: "Scripted 14-step hackathon demo", short: "Scripted 14-step demo" }]
-    : []),
-];
-
-export default function LandingPage() {
   return (
     <div className="min-h-dvh bg-background">
       <header className="relative isolate overflow-hidden bg-navy text-navy-foreground">
@@ -71,37 +57,36 @@ export default function LandingPage() {
         <div className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(3,12,30,.7)_0%,rgba(3,12,30,.08)_45%,rgba(3,12,30,.88)_100%)]" />
         <div className="pointer-events-none absolute -right-32 top-20 -z-10 size-96 rounded-full bg-sky-400/20 blur-3xl" />
         <div className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
-          <Logo inverted subtitle="Flood emergency response" />
+          <Logo inverted subtitle={t("landing.subtitle")} />
           <nav className="flex items-center gap-2 text-sm">
+            <LanguageSwitcher className="text-slate-200 hover:bg-white/10 hover:text-white" />
             <Link
               href="/auth/login"
               className="rounded-lg px-3 py-2 font-medium text-slate-200 hover:bg-white/10 hover:text-white"
             >
-              Sign in
+              {t("common.signIn")}
             </Link>
           </nav>
         </div>
 
         <section className="relative z-10 mx-auto grid max-w-6xl gap-10 px-4 pt-10 pb-20 sm:px-6 lg:grid-cols-[1.1fr_.9fr] lg:items-center lg:pt-20 lg:pb-28">
           <div className="max-w-2xl [text-shadow:0_2px_20px_rgba(2,10,30,.35)]">
-            <p className="label-caps text-sky-300">Built for Nepal&apos;s monsoon</p>
+            <p className="label-caps text-sky-300">{t("landing.builtFor")}</p>
             <h1 className="mt-3 text-4xl font-bold tracking-tight text-white sm:text-5xl">
-              Know the Risk.
+              {t("landing.know")}
               <br />
-              Find Safety.
+              {t("landing.find")}
               <br />
-              <span className="text-sky-300">Get Help.</span>
+              <span className="text-sky-300">{t("landing.get")}</span>
             </h1>
             <p className="mt-5 max-w-xl text-base text-slate-300 sm:text-lg">
-              Flood warnings alone do not coordinate evacuation and rescue. JalSuraksha turns
-              warnings, citizen reports and emergency requests into coordinated evacuation,
-              shelter and rescue workflows.
+              {t("landing.intro")}
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button asChild size="xl" variant="destructive" className="shadow-lg shadow-red-950/40">
                 <Link href="/citizen/sos">
                   <Siren className="size-6" />
-                  EMERGENCY SOS
+                  {t("landing.sos")}
                 </Link>
               </Button>
               <Button
@@ -111,13 +96,13 @@ export default function LandingPage() {
                 className="border-white/20 bg-white/5 text-white hover:bg-white/10 hover:text-white"
               >
                 <Link href="/citizen">
-                  Open citizen app
+                  {t("landing.openApp")}
                   <ArrowRight className="size-5" />
                 </Link>
               </Button>
             </div>
             <p className="mt-3 text-xs text-slate-400">
-              SOS works without an account. In a life-threatening emergency also call 100 (Police) or 102 (Ambulance).
+              {t("landing.sosNote")}
             </p>
           </div>
 
@@ -126,8 +111,8 @@ export default function LandingPage() {
             <div className="relative rounded-[1.6rem] border border-white/25 bg-white/10 p-2 shadow-2xl shadow-black/40 backdrop-blur-md">
               <div className="rounded-[1.15rem] border border-white/15 bg-slate-950/50 p-5 sm:p-6">
                 <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                  <span className="label-caps text-sky-300">Live response picture</span>
-                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300"><span className="size-1.5 rounded-full bg-emerald-300 shadow-[0_0_12px_currentColor]" /> Operational</span>
+                  <span className="label-caps text-sky-300">{t("landing.livePicture")}</span>
+                  <span className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300"><span className="size-1.5 rounded-full bg-emerald-300 shadow-[0_0_12px_currentColor]" /> {t("landing.operational")}</span>
                 </div>
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   {workspaces.map((workspace) => (
@@ -138,7 +123,7 @@ export default function LandingPage() {
                   ))}
                 </div>
                 <div className="mt-5 rounded-xl border border-sky-300/20 bg-sky-300/10 px-4 py-3 text-xs text-sky-100">
-                  <span className="font-semibold text-white">One coordinated response</span><span className="mx-2 text-sky-300/50">•</span>Turn warnings into safe routes, shelter decisions and faster rescue dispatch.
+                  <span className="font-semibold text-white">{t("landing.oneResponse")}</span><span className="mx-2 text-sky-300/50">•</span>{t("landing.oneResponseBody")}
                 </div>
               </div>
             </div>
@@ -150,13 +135,13 @@ export default function LandingPage() {
         <section aria-labelledby="workspaces-heading">
           <div className="flex items-end justify-between gap-4">
             <div>
-              <p className="label-caps text-sky-700">One shared platform</p>
+              <p className="label-caps text-sky-700">{t("landing.platform")}</p>
               <h2 id="workspaces-heading" className="mt-1 text-2xl font-bold tracking-tight">
-                Choose your workspace
+                {t("landing.chooseWorkspace")}
               </h2>
             </div>
             <p className="hidden max-w-md text-right text-sm text-muted-foreground md:block">
-              Citizens, operations staff and field teams stay connected to the same live response.
+              {t("landing.workspacesNote")}
             </p>
           </div>
           <ul className="mt-6 grid gap-3 md:grid-cols-3">
@@ -191,7 +176,7 @@ export default function LandingPage() {
 
         <section className="mt-14">
           <h2 className="text-center text-sm font-semibold text-muted-foreground">
-            From warning to rescue, in one shared live picture
+            {t("landing.flowTitle")}
           </h2>
           <ol className="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm">
             {flow.map((step, i) => (
@@ -207,18 +192,13 @@ export default function LandingPage() {
         </section>
 
         <section className="mt-14 rounded-2xl border border-dashed bg-muted/50 p-6 text-sm text-muted-foreground">
-          <p className="font-semibold text-foreground">Prototype notice</p>
-          <p className="mt-1">
-            JalSuraksha is a hackathon prototype. Alerts, river levels, shelters, hazards and incidents
-            shown are <strong>simulated demo data</strong> for the Narayani basin (Chitwan). Risk scores are
-            transparent rule-based decision support, not flood forecasts. A real deployment requires
-            validated DHM/government data and official emergency-response partnerships.
-          </p>
+          <p className="font-semibold text-foreground">{t("landing.noticeTitle")}</p>
+          <p className="mt-1">{t("landing.notice")}</p>
         </section>
       </main>
 
       <footer className="border-t py-6 text-center text-xs text-muted-foreground">
-        JalSuraksha Nepal · Hackathon prototype · Map data © OpenStreetMap contributors
+        {t("landing.footer")}
       </footer>
     </div>
   );

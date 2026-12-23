@@ -1,14 +1,23 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Noto_Sans_Devanagari } from "next/font/google";
+import { I18nProvider } from "@/components/i18n/i18n-provider";
 import { GlobalAlertAlarm } from "@/components/alerts/global-alert-alarm";
 import { ServiceWorkerRegistration } from "@/components/shared/service-worker";
 import { Toaster } from "@/components/ui/sonner";
+import { getLocale } from "@/lib/i18n/server";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import "./globals.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+});
+
+// Nepali text (Devanagari script). Geist has no Devanagari glyphs.
+const devanagari = Noto_Sans_Devanagari({
+  variable: "--font-devanagari",
+  subsets: ["devanagari"],
+  weight: ["400", "500", "600", "700", "800"],
 });
 
 const geistMono = Geist_Mono({
@@ -36,10 +45,12 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const locale = await getLocale();
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+    <html lang={locale} className={`${geistSans.variable} ${geistMono.variable} ${devanagari.variable} h-full antialiased`}>
       <body className="min-h-full">
+        <I18nProvider locale={locale}>
         {!isSupabaseConfigured() && (
           <div role="alert" className="bg-high-strong px-4 py-2 text-center text-sm font-medium text-white">
             Setup required: NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY are not set. Live data,
@@ -50,6 +61,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <GlobalAlertAlarm />
         <Toaster position="top-center" />
         <ServiceWorkerRegistration />
+        </I18nProvider>
       </body>
     </html>
   );

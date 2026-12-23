@@ -1,24 +1,38 @@
 import type { HazardType } from "@/types/domain";
 
-export function timeAgo(value: string | Date | null | undefined, now: Date = new Date()): string {
+const NE_DIGITS = "०१२३४५६७८९";
+const ne = (n: number) => String(n).replace(/[0-9]/g, (d) => NE_DIGITS[Number(d)]);
+
+export function timeAgo(value: string | Date | null | undefined, now: Date = new Date(), locale: "en" | "ne" = "en"): string {
   if (!value) return "—";
   const date = typeof value === "string" ? new Date(value) : value;
   const seconds = Math.round((now.getTime() - date.getTime()) / 1000);
   if (!Number.isFinite(seconds)) return "—";
+  const np = locale === "ne";
   if (seconds < 0) {
     const ahead = -seconds;
-    if (ahead < 3600) return `in ${Math.max(1, Math.round(ahead / 60))} min`;
-    if (ahead < 86400) return `in ${Math.round(ahead / 3600)} h`;
-    return `in ${Math.round(ahead / 86400)} d`;
+    if (ahead < 3600) {
+      const m = Math.max(1, Math.round(ahead / 60));
+      return np ? `${ne(m)} मिनेटमा` : `in ${m} min`;
+    }
+    if (ahead < 86400) {
+      const h = Math.round(ahead / 3600);
+      return np ? `${ne(h)} घण्टामा` : `in ${h} h`;
+    }
+    const d = Math.round(ahead / 86400);
+    return np ? `${ne(d)} दिनमा` : `in ${d} d`;
   }
-  if (seconds < 45) return "just now";
-  if (seconds < 3600) return `${Math.max(1, Math.round(seconds / 60))} min ago`;
+  if (seconds < 45) return np ? "भर्खरै" : "just now";
+  if (seconds < 3600) {
+    const m = Math.max(1, Math.round(seconds / 60));
+    return np ? `${ne(m)} मिनेट अघि` : `${m} min ago`;
+  }
   if (seconds < 86400) {
     const h = Math.floor(seconds / 3600);
-    return `${h} hour${h === 1 ? "" : "s"} ago`;
+    return np ? `${ne(h)} घण्टा अघि` : `${h} hour${h === 1 ? "" : "s"} ago`;
   }
   const d = Math.floor(seconds / 86400);
-  return `${d} day${d === 1 ? "" : "s"} ago`;
+  return np ? `${ne(d)} दिन अघि` : `${d} day${d === 1 ? "" : "s"} ago`;
 }
 
 export function formatClock(value: string | Date | null | undefined): string {

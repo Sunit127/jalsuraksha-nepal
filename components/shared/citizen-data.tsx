@@ -1,5 +1,7 @@
 "use client";
 
+import { useI18n } from "@/components/i18n/i18n-provider";
+import type { TFunction } from "@/lib/i18n/translate";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PublicSnapshot } from "@/lib/supabase/queries";
@@ -63,8 +65,8 @@ export function useCitizenData(): CitizenData {
  * person enabled them and the tab is in the background. The in-app alarm
  * (AlertAlarm) rings until the person closes it.
  */
-function announceAlert(alert: Alert, open: () => void) {
-  const title = `${alert.severity.toUpperCase()} ALERT — ${alert.title}`;
+function announceAlert(alert: Alert, open: () => void, t: TFunction) {
+  const title = t("alerts.notificationTitle", { severity: t(`common.severity.${alert.severity}`), title: alert.title });
   showDesktopAlert({
     title,
     body: alert.description,
@@ -135,6 +137,12 @@ export function CitizenDataProvider({
   const touch = () => setLastSync(new Date().toISOString());
   const resync = useResync();
   const router = useRouter();
+  const { t } = useI18n();
+  // Read inside realtime callbacks, so a language switch applies at once.
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  });
   // Alerts already on screen when the app opened are not announced again,
   // unless they escalate (id → highest severity rank announced).
   const seenAlerts = useRef(new Map(initial.alerts.map((a) => [a.id, severityRank(a.severity)])));
@@ -160,7 +168,7 @@ export function CitizenDataProvider({
       const rank = severityRank(a.severity);
       if ((seenAlerts.current.get(a.id) ?? -1) >= rank) return;
       seenAlerts.current.set(a.id, rank);
-      announceAlert(a, () => router.push(`/citizen/alerts?alert=${a.id}`));
+      announceAlert(a, () => router.push(`/citizen/alerts?alert=${a.id}`), tRef.current);
     },
     onSubscribed: resync,
   });

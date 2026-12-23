@@ -26,8 +26,8 @@ import {
 } from "@/components/shared/status-badges";
 import { Button } from "@/components/ui/button";
 import type { ScoredZone } from "@/lib/risk-engine/zones";
-import { formatDistance, haversineMeters, parsePolygon } from "@/lib/utilities/geo";
-import { HAZARD_TYPE_LABEL, timeAgo } from "@/lib/utilities/format";
+import { haversineMeters, parsePolygon } from "@/lib/utilities/geo";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import { cn } from "@/lib/utils";
 import type {
   HazardReport,
@@ -226,23 +226,24 @@ export default function LiveMap(props: LiveMapProps) {
   // Detect when base-map tiles can't load (offline, blocked network) so the
   // grey background is explained instead of looking broken.
   const [tiles, setTiles] = useState({ loaded: 0, failed: 0 });
+  const { t, timeAgo, distance, num } = useI18n();
   const tilesUnavailable = tiles.failed >= 3 && tiles.loaded === 0;
 
   const available: { key: LayerKey; label: string; count: number; swatch: React.ReactNode }[] = useMemo(
     () =>
       [
-        { key: "zones" as const, label: "Flood-risk areas", count: zones.length, swatch: <span className="size-3 rounded-sm border border-danger bg-danger/30" /> },
-        { key: "shelters" as const, label: "Shelters", count: shelters.length, swatch: <span className="size-3 rounded-[3px] bg-[#059669]" /> },
-        { key: "hospitals" as const, label: "Hospitals", count: hospitals.length, swatch: <span className="size-3 rounded-[3px] bg-[#2563eb]" /> },
-        { key: "hazards" as const, label: "Hazards & reports", count: hazards.length, swatch: <span className="size-3 rounded-full bg-high" /> },
-        { key: "sos" as const, label: "SOS incidents", count: sos.length, swatch: <span className="size-3 rounded-full bg-danger" /> },
-        { key: "teams" as const, label: "Rescue teams", count: teams.length, swatch: <span className="size-3 rounded-full bg-safe" /> },
+        { key: "zones" as const, label: t("places.map.layer.zones"), count: zones.length, swatch: <span className="size-3 rounded-sm border border-danger bg-danger/30" /> },
+        { key: "shelters" as const, label: t("places.map.layer.shelters"), count: shelters.length, swatch: <span className="size-3 rounded-[3px] bg-[#059669]" /> },
+        { key: "hospitals" as const, label: t("places.map.layer.hospitals"), count: hospitals.length, swatch: <span className="size-3 rounded-[3px] bg-[#2563eb]" /> },
+        { key: "hazards" as const, label: t("places.map.layer.hazards"), count: hazards.length, swatch: <span className="size-3 rounded-full bg-high" /> },
+        { key: "sos" as const, label: t("places.map.layer.sos"), count: sos.length, swatch: <span className="size-3 rounded-full bg-danger" /> },
+        { key: "teams" as const, label: t("places.map.layer.teams"), count: teams.length, swatch: <span className="size-3 rounded-full bg-safe" /> },
       ].filter((l) => l.count > 0),
-    [zones.length, shelters.length, hospitals.length, hazards.length, sos.length, teams.length],
+    [zones.length, shelters.length, hospitals.length, hazards.length, sos.length, teams.length, t],
   );
 
   const selectedSos = sos.find((s) => s.id === selectedSosId) ?? null;
-  const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
+  const teamById = useMemo(() => new Map(teams.map((tm) => [tm.id, tm])), [teams]);
 
   return (
     <div className={cn("relative isolate overflow-hidden rounded-xl border bg-muted", className)}>
@@ -254,7 +255,7 @@ export default function LiveMap(props: LiveMapProps) {
         zoomControl={interactive && !compact}
         attributionControl
         className="h-full w-full"
-        aria-label="Live flood map"
+        aria-label={t("places.map.label")}
       >
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -270,7 +271,7 @@ export default function LiveMap(props: LiveMapProps) {
         <FlyToSelected sos={selectedSos} />
         {props.onMapClick && <ClickHandler onClick={props.onMapClick} />}
         {props.pickedPoint && (
-          <Marker position={[props.pickedPoint.lat, props.pickedPoint.lng]} icon={userLocationIcon()} zIndexOffset={3000} title="Selected location" />
+          <Marker position={[props.pickedPoint.lat, props.pickedPoint.lng]} icon={userLocationIcon()} zIndexOffset={3000} title={t("places.map.selected")} />
         )}
 
         {layers.zones &&
@@ -291,7 +292,7 @@ export default function LiveMap(props: LiveMapProps) {
                       <RiskBadge category={z.risk.category} />
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Risk score <span className="font-semibold text-foreground tabular">{z.risk.score}</span>/100 · rule-based
+                      {t("places.map.riskScore", { score: z.risk.score })}
                     </p>
                     <ul className="grid gap-0.5 text-xs">
                       {z.risk.factors
@@ -299,8 +300,8 @@ export default function LiveMap(props: LiveMapProps) {
                         .sort((a, b) => b.contribution - a.contribution)
                         .map((f) => (
                           <li key={f.key} className="flex justify-between gap-3">
-                            <span>{f.label}</span>
-                            <span className="font-semibold tabular">+{f.contribution}</span>
+                            <span>{t(`risk.factor.${f.key}`)}</span>
+                            <span className="font-semibold tabular">+{num(f.contribution)}</span>
                           </li>
                         ))}
                     </ul>
@@ -320,29 +321,29 @@ export default function LiveMap(props: LiveMapProps) {
                 position={[s.latitude, s.longitude]}
                 icon={markerIcon("shelter", full ? MAP_COLORS.muted : MAP_COLORS.shelter, { shape: "square", size: 28 })}
                 keyboard
-                title={`Shelter: ${s.name}`}
+                title={t("places.map.shelterTitle", { name: s.name })}
               >
                 <Popup>
                   <div className="grid gap-2 text-sm">
-                    <p className="label-caps text-[#059669]">Shelter</p>
+                    <p className="label-caps text-[#059669]">{t("places.map.shelter")}</p>
                     <p className="font-semibold leading-tight">{s.name}</p>
                     <p className="text-xs text-muted-foreground">{s.address}</p>
                     <p className="text-sm">
                       <span className={cn("font-semibold tabular", full ? "text-danger-ink" : "text-safe-ink")}>
-                        {full ? "FULL" : `${s.remaining_capacity} spaces`}
+                        {full ? t("places.map.full") : t("places.map.spaces", { count: s.remaining_capacity ?? 0 })}
                       </span>{" "}
                       <span className="text-muted-foreground">
-                        · {s.current_occupancy}/{s.capacity} occupied
+                        {t("places.map.occupied", { occupancy: `${s.current_occupancy}/${s.capacity}` })}
                       </span>
                     </p>
                     {userLocation && (
                       <p className="text-xs text-muted-foreground">
-                        {formatDistance(haversineMeters(userLocation, { lat: s.latitude, lng: s.longitude }))} away (straight line)
+                        {t("places.map.away", { distance: distance(haversineMeters(userLocation, { lat: s.latitude, lng: s.longitude })) })}
                       </p>
                     )}
                     {props.onShelterNavigate && !full && (
                       <Button size="sm" onClick={() => props.onShelterNavigate?.(s)}>
-                        <Navigation /> Navigate
+                        <Navigation /> {t("places.map.navigate")}
                       </Button>
                     )}
                   </div>
@@ -357,12 +358,12 @@ export default function LiveMap(props: LiveMapProps) {
               key={h.id}
               position={[h.latitude, h.longitude]}
               icon={markerIcon("hospital", MAP_COLORS.hospital, { shape: "square", size: 26 })}
-              title={`Hospital: ${h.name}`}
+              title={t("places.map.hospitalTitle", { name: h.name })}
             >
               <Popup>
-                <p className="label-caps text-[#2563eb]">Hospital</p>
+                <p className="label-caps text-[#2563eb]">{t("places.map.hospital")}</p>
                 <p className="font-semibold">{h.name}</p>
-                {h.phone && <p className="text-xs text-muted-foreground">Tel. {h.phone}</p>}
+                {h.phone && <p className="text-xs text-muted-foreground">{t("places.map.tel", { phone: h.phone })}</p>}
               </Popup>
             </Marker>
           ))}
@@ -378,38 +379,38 @@ export default function LiveMap(props: LiveMapProps) {
                   size: h.duplicate_of ? 22 : 28,
                   badge: h.confirmation_count > 1 && !h.duplicate_of ? String(h.confirmation_count) : undefined,
                 })}
-                title={`${HAZARD_TYPE_LABEL[h.type]} — ${h.severity}`}
+                title={`${t(`common.hazardType.${h.type}`)} — ${t(`common.hazardSeverity.${h.severity}`)}`}
               >
                 <Popup>
                   <div className="grid gap-2 text-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="label-caps">{HAZARD_TYPE_LABEL[h.type].toUpperCase()}</p>
+                      <p className="label-caps">{t(`common.hazardType.${h.type}`).toUpperCase()}</p>
                       <HazardSeverityBadge severity={h.severity} />
                     </div>
                     {h.location_name && <p className="font-semibold leading-tight">{h.location_name}</p>}
                     {h.description && <p className="text-xs text-muted-foreground">{h.description}</p>}
                     <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-                      <dt className="text-muted-foreground">Reported</dt>
+                      <dt className="text-muted-foreground">{t("places.map.reported")}</dt>
                       <dd>{timeAgo(h.created_at)}</dd>
-                      <dt className="text-muted-foreground">Confirmations</dt>
-                      <dd className="tabular">{h.confirmation_count}</dd>
-                      <dt className="text-muted-foreground">Status</dt>
-                      <dd className="capitalize">{h.status}</dd>
+                      <dt className="text-muted-foreground">{t("places.map.confirmations")}</dt>
+                      <dd className="tabular">{num(h.confirmation_count)}</dd>
+                      <dt className="text-muted-foreground">{t("places.map.status")}</dt>
+                      <dd>{t(`places.map.hazardStatus.${h.status}`)}</dd>
                     </dl>
                     {h.duplicate_of && (
-                      <p className="text-xs text-muted-foreground">Grouped with an earlier nearby report.</p>
+                      <p className="text-xs text-muted-foreground">{t("places.map.grouped")}</p>
                     )}
                     {h.source_type === "simulated" && <DemoBadge />}
                     {(props.onHazardAvoid || props.onHazardConfirm) && (
                       <div className="flex gap-2">
                         {props.onHazardConfirm && (
                           <Button size="sm" variant="outline" onClick={() => props.onHazardConfirm?.(h)}>
-                            <ThumbsUp /> Confirm
+                            <ThumbsUp /> {t("places.map.confirm")}
                           </Button>
                         )}
                         {props.onHazardAvoid && (
                           <Button size="sm" onClick={() => props.onHazardAvoid?.(h)}>
-                            <RouteIcon /> Avoid route
+                            <RouteIcon /> {t("places.map.avoid")}
                           </Button>
                         )}
                       </div>
@@ -420,25 +421,25 @@ export default function LiveMap(props: LiveMapProps) {
             ))}
 
         {layers.teams &&
-          teams.map((t) => (
+          teams.map((tm) => (
             <Marker
-              key={t.id}
-              position={[t.latitude, t.longitude]}
-              icon={markerIcon("team", TEAM_COLOR[t.status], { size: 26, badge: t.call_sign })}
-              title={`Rescue team ${t.call_sign}`}
+              key={tm.id}
+              position={[tm.latitude, tm.longitude]}
+              icon={markerIcon("team", TEAM_COLOR[tm.status], { size: 26, badge: tm.call_sign })}
+              title={t("places.map.teamTitle", { team: tm.call_sign })}
             >
               <Popup>
                 <div className="grid gap-1.5 text-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold">Team {t.call_sign}</p>
-                    <TeamStatusBadge status={t.status} />
+                    <p className="font-semibold">{t("places.map.team", { team: tm.call_sign })}</p>
+                    <TeamStatusBadge status={tm.status} />
                   </div>
-                  <p className="text-xs text-muted-foreground">{t.name}</p>
+                  <p className="text-xs text-muted-foreground">{tm.name}</p>
                   <p className="text-xs">
-                    {t.personnel_count} personnel · {t.equipment.join(", ")}
+                    {t("places.map.personnel", { count: tm.personnel_count, equipment: tm.equipment.join(", ") })}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    {t.liveUpdatedAt ? `Live position · updated ${timeAgo(t.liveUpdatedAt)}` : "Base location (live position not shared)"}
+                    {tm.liveUpdatedAt ? t("places.map.teamLive", { ago: timeAgo(tm.liveUpdatedAt) }) : t("places.map.teamBase")}
                   </p>
                 </div>
               </Popup>
@@ -471,11 +472,11 @@ export default function LiveMap(props: LiveMapProps) {
                       <PriorityBadge level={level} />
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {s.location_name ?? "GPS location"} · {timeAgo(s.created_at)}
+                      {s.location_name ?? t("sos.active.gps")} · {timeAgo(s.created_at)}
                     </p>
-                    <p className="text-xs">{s.people_count} people</p>
+                    <p className="text-xs">{t("sos.active.people", { count: s.people_count })}</p>
                     <SosStatusBadge status={s.status} />
-                    {team && <p className="text-xs">Team {team.call_sign}</p>}
+                    {team && <p className="text-xs">{t("places.map.team", { team: team.call_sign })}</p>}
                   </div>
                 </Popup>
               </Marker>
@@ -499,8 +500,8 @@ export default function LiveMap(props: LiveMapProps) {
               radius={40}
               pathOptions={{ color: "#2563eb", weight: 1, fillOpacity: 0.08 }}
             />
-            <Marker position={[userLocation.lat, userLocation.lng]} icon={userLocationIcon()} zIndexOffset={2000} title={props.userLabel ?? "Your location"}>
-              <Popup>{props.userLabel ?? "Your location"}</Popup>
+            <Marker position={[userLocation.lat, userLocation.lng]} icon={userLocationIcon()} zIndexOffset={2000} title={props.userLabel ?? t("places.map.you")}>
+              <Popup>{props.userLabel ?? t("places.map.you")}</Popup>
             </Marker>
           </>
         )}
@@ -512,7 +513,7 @@ export default function LiveMap(props: LiveMapProps) {
           className="pointer-events-none absolute bottom-6 left-2 z-[500] max-w-[55%] rounded-lg bg-slate-900/85 px-3 py-1.5 text-[11px] font-medium text-white"
           data-testid="tiles-unavailable"
         >
-          Street map unavailable (offline or blocked network) — risk areas, markers and routes are still accurate.
+          {t("places.map.noTiles")}
         </div>
       )}
       {demo && (
@@ -526,14 +527,14 @@ export default function LiveMap(props: LiveMapProps) {
           {legendOpen ? (
             <div className="rounded-xl border bg-card/95 p-3 text-xs shadow-lg backdrop-blur">
               <div className="mb-2 flex items-center justify-between gap-3">
-                <p className="font-semibold">Map layers</p>
+                <p className="font-semibold">{t("places.map.layers")}</p>
                 <button
                   type="button"
                   onClick={() => setLegendOpen(false)}
                   className="cursor-pointer text-muted-foreground hover:text-foreground"
-                  aria-label="Hide legend"
+                  aria-label={t("places.map.hideLegend")}
                 >
-                  Hide
+                  {t("places.map.hide")}
                 </button>
               </div>
               <ul className="grid gap-1.5">
@@ -548,7 +549,7 @@ export default function LiveMap(props: LiveMapProps) {
                       />
                       {l.swatch}
                       <span className="flex-1">{l.label}</span>
-                      <span className="tabular text-muted-foreground">{l.count}</span>
+                      <span className="tabular text-muted-foreground">{num(l.count)}</span>
                     </label>
                   </li>
                 ))}
@@ -558,7 +559,7 @@ export default function LiveMap(props: LiveMapProps) {
                   {(["safe", "watch", "high", "danger"] as const).map((c) => (
                     <span key={c} className="flex items-center gap-1">
                       <span className="size-2.5 rounded-sm" style={{ background: ZONE_FILL[c] }} />
-                      {c.toUpperCase()}
+                      {t(`common.risk.${c}`)}
                     </span>
                   ))}
                 </div>
@@ -566,20 +567,20 @@ export default function LiveMap(props: LiveMapProps) {
               {routes.length > 0 && (
                 <div className="mt-2 grid gap-1 border-t pt-2">
                   {routes.some((r) => r.variant === "safe" || r.variant === "alternative") && (
-                    <span className="flex items-center gap-2"><span className="h-1 w-5 rounded bg-[#16a34a]" /> Safe route</span>
+                    <span className="flex items-center gap-2"><span className="h-1 w-5 rounded bg-[#16a34a]" /> {t("places.map.safeRoute")}</span>
                   )}
                   {routes.some((r) => r.variant === "direct") && (
-                    <span className="flex items-center gap-2"><span className="h-0 w-5 border-t-2 border-dotted border-[#2563eb]" /> Direct line (not a road)</span>
+                    <span className="flex items-center gap-2"><span className="h-0 w-5 border-t-2 border-dotted border-[#2563eb]" /> {t("places.map.direct")}</span>
                   )}
                   {routes.some((r) => r.variant === "blocked") && (
-                    <span className="flex items-center gap-2"><span className="h-0 w-5 border-t-2 border-dashed border-[#dc2626]" /> Blocked route</span>
+                    <span className="flex items-center gap-2"><span className="h-0 w-5 border-t-2 border-dashed border-[#dc2626]" /> {t("places.map.blocked")}</span>
                   )}
                 </div>
               )}
             </div>
           ) : (
             <Button size="sm" variant="outline" className="bg-card/95 shadow" onClick={() => setLegendOpen(true)}>
-              <Layers /> Legend
+              <Layers /> {t("places.map.legend")}
             </Button>
           )}
         </div>

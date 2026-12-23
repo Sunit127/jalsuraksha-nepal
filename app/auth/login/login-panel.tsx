@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { safeRedirectPath } from "@/lib/auth/roles";
 import { otpErrorMessage } from "@/lib/auth/otp-errors";
+import { useI18n } from "@/components/i18n/i18n-provider";
 import { firstIssue, nepalPhoneSchema, otpSchema } from "@/lib/validation/schemas";
 
 type DemoAccount = { key: string; label: string; description: string };
@@ -30,22 +31,21 @@ export function LoginPanel({
   demoMode: boolean;
   smsMode: SmsMode;
 }) {
+  const { t } = useI18n();
   return (
     <Card className="overflow-hidden shadow-2xl">
       <CardHeader className="pb-1">
-        <CardTitle className="text-xl">Sign in</CardTitle>
-        <CardDescription>
-          Citizens use their mobile number. Emergency staff use their work account.
-        </CardDescription>
+        <CardTitle className="text-xl">{t("account.login.title")}</CardTitle>
+        <CardDescription>{t("account.login.intro")}</CardDescription>
       </CardHeader>
       <CardContent className="pt-3">
         <Tabs defaultValue="citizen">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="citizen">
-              <Phone aria-hidden /> Citizen
+              <Phone aria-hidden /> {t("account.login.citizen")}
             </TabsTrigger>
             <TabsTrigger value="staff">
-              <Building2 aria-hidden /> Staff
+              <Building2 aria-hidden /> {t("account.login.staff")}
             </TabsTrigger>
           </TabsList>
           <TabsContent value="citizen">
@@ -71,6 +71,7 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const { t, tv } = useI18n();
   const [pending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -85,14 +86,14 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
         const { error } = await getSupabaseBrowserClient().auth.signInWithOtp({ phone: target });
         if (error) {
           console.error("[auth] OTP send failed", error.code, error.message);
-          setError(otpErrorMessage(error, "send", demoMode));
+          setError(tv(otpErrorMessage(error, "send", demoMode)) ?? null);
           return;
         }
         setNormalized(target);
         setCooldown(RESEND_SECONDS);
       } catch (err) {
         console.error("[auth] OTP send failed", err);
-        setError(otpErrorMessage({ status: 0, message: "network" }, "send", demoMode));
+        setError(tv(otpErrorMessage({ status: 0, message: "network" }, "send", demoMode)) ?? null);
       }
     });
   }
@@ -101,7 +102,7 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
     e.preventDefault();
     setError(null);
     const parsed = nepalPhoneSchema.safeParse(phone);
-    if (!parsed.success) return setError(firstIssue(parsed.error));
+    if (!parsed.success) return setError(tv(firstIssue(parsed.error)) ?? null);
     requestCode(parsed.data);
   }
 
@@ -109,8 +110,8 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
     e.preventDefault();
     setError(null);
     const parsed = otpSchema.safeParse(code);
-    if (!parsed.success) return setError(firstIssue(parsed.error));
-    if (!normalized) return setError("Request a new code first.");
+    if (!parsed.success) return setError(tv(firstIssue(parsed.error)) ?? null);
+    if (!normalized) return setError(t("account.login.requestFirst"));
     startTransition(async () => {
       try {
         const { error } = await getSupabaseBrowserClient().auth.verifyOtp({
@@ -119,13 +120,13 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
           type: "sms",
         });
         if (error) {
-          setError(otpErrorMessage(error, "verify", demoMode));
+          setError(tv(otpErrorMessage(error, "verify", demoMode)) ?? null);
           return;
         }
         router.replace(safeRedirectPath(next, "/citizen"));
         router.refresh();
       } catch {
-        setError(otpErrorMessage({ status: 0, message: "network" }, "verify", demoMode));
+        setError(tv(otpErrorMessage({ status: 0, message: "network" }, "verify", demoMode)) ?? null);
       }
     });
   }
@@ -142,12 +143,12 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
             </>
           ) : (
             <>
-              We sent a 6-digit code to <span className="font-semibold text-foreground">{normalized}</span>.
+              {t("account.login.sentTo", { phone: normalized })}
             </>
           )}
         </p>
         <div className="grid gap-2">
-          <Label htmlFor="otp">Verification code</Label>
+          <Label htmlFor="otp">{t("account.login.code")}</Label>
           <Input
             id="otp"
             inputMode="numeric"
@@ -165,7 +166,7 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
         {error && <FormError id="otp-error" message={error} />}
         <Button type="submit" size="lg" disabled={pending || code.length !== 6}>
           {pending ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
-          Verify and continue
+          {t("account.login.verify")}
         </Button>
         <div className="flex items-center justify-between gap-2">
           <Button
@@ -177,7 +178,7 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
               setError(null);
             }}
           >
-            Use a different number
+            {t("account.login.otherNumber")}
           </Button>
           <Button
             type="button"
@@ -188,7 +189,7 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
               requestCode(normalized);
             }}
           >
-            {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
+            {cooldown > 0 ? t("account.login.resendIn", { seconds: cooldown }) : t("account.login.resend")}
           </Button>
         </div>
       </form>
@@ -198,7 +199,7 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
   return (
     <form onSubmit={sendOtp} className="mt-4 grid gap-4" noValidate>
       <div className="grid gap-2">
-        <Label htmlFor="phone">Mobile number</Label>
+        <Label htmlFor="phone">{t("account.login.mobile")}</Label>
         <div className="flex">
           <span className="inline-flex items-center rounded-l-lg border border-r-0 border-input bg-muted px-3 text-sm font-medium text-muted-foreground">
             +977
@@ -217,13 +218,13 @@ function PhoneOtpForm({ next, demoMode, smsMode }: { next?: string; demoMode: bo
           />
         </div>
         <p id="phone-help" className="text-xs text-muted-foreground">
-          {phoneHelp(smsMode, demoMode)}
+          {phoneHelp(smsMode, demoMode, t("account.login.smsHelp"))}
         </p>
       </div>
       {error && <FormError message={error} />}
       <Button type="submit" size="lg" disabled={pending}>
         {pending ? <Loader2 className="animate-spin" /> : <Phone />}
-        Send OTP
+        {t("account.login.sendOtp")}
       </Button>
     </form>
   );
@@ -289,13 +290,14 @@ function FormError({ message, className, id }: { message: string; className?: st
   );
 }
 
-function phoneHelp(smsMode: SmsMode, demoMode: boolean): string {
+/** Demo and developer hints stay in English; the citizen sentence is translated. */
+function phoneHelp(smsMode: SmsMode, demoMode: boolean, smsHelp: string): string {
   const demo = demoMode ? " Demo: test number 9800000001 with code 123456 also works." : "";
-  if (smsMode === "twilio") return `We will send a one-time code by SMS.${demo}`;
+  if (smsMode === "twilio") return `${smsHelp}${demo}`;
   if (smsMode === "dev-log") {
     return `Development mode: any number works — no SMS is sent, the code is printed in the terminal running "npm run dev".${demo}`;
   }
   return demoMode
     ? "SMS sign-in needs an SMS provider (Twilio) to be configured. Demo: test number 9800000001 with code 123456 (no SMS is sent)."
-    : "We will send a one-time code by SMS.";
+    : smsHelp;
 }
