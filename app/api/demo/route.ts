@@ -17,7 +17,7 @@ const bodySchema = z.object({ action: z.enum(["block_bridge", "clear_bridge", "r
 export async function POST(request: NextRequest) {
   if (!DEMO_MODE) return NextResponse.json({ error: "Demo mode is disabled." }, { status: 404 });
 
-  const limit = rateLimit(`demo:${clientIp(request.headers)}`, 30, 60_000);
+  const limit = await rateLimit(`demo:${clientIp(request.headers)}`, 30, 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Slow down." }, { status: 429 });
 
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));

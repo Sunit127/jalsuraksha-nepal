@@ -13,7 +13,7 @@ import { fcmTokenSchema, pushSubscriptionSchema } from "@/lib/validation/schemas
  * Android app's FCM token. Guests may subscribe; a signed-in user is linked.
  */
 export async function POST(request: NextRequest) {
-  const limit = rateLimit(`push:${clientIp(request.headers)}`, 20, 10 * 60_000);
+  const limit = await rateLimit(`push:${clientIp(request.headers)}`, 20, 10 * 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Too many requests." }, { status: 429 });
 
   const body = (await request.json().catch(() => null)) as unknown;
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const limit = rateLimit(`push:${clientIp(request.headers)}`, 20, 10 * 60_000);
+  const limit = await rateLimit(`push:${clientIp(request.headers)}`, 20, 10 * 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Too many requests." }, { status: 429 });
   const parsed = z.object({ endpoint: z.string().max(1000) }).safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid request." }, { status: 400 });

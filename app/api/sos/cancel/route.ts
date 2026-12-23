@@ -5,7 +5,7 @@ import { sosTrackQuerySchema } from "@/lib/validation/schemas";
 
 /** "I am safe now" — closes the caller's SOS (proven by its tracking token). */
 export async function POST(request: NextRequest) {
-  const limit = rateLimit(`cancel:${clientIp(request.headers)}`, 20, 60_000);
+  const limit = await rateLimit(`cancel:${clientIp(request.headers)}`, 20, 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Too many requests." }, { status: 429 });
 
   let body: unknown;

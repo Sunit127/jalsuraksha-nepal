@@ -37,7 +37,7 @@ async function roadEta(from: { lat: number; lng: number }, to: { lat: number; ln
  * Returns only what the requester needs — never other people's data.
  */
 export async function GET(request: NextRequest) {
-  const limit = rateLimit(`track:${clientIp(request.headers)}`, 120, 60_000);
+  const limit = await rateLimit(`track:${clientIp(request.headers)}`, 120, 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Too many requests." }, { status: 429 });
 
   const parsed = sosTrackQuerySchema.safeParse({

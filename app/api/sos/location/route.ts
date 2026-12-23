@@ -9,7 +9,7 @@ import { sosLocationUpdateSchema } from "@/lib/validation/schemas";
  * The control centre's map follows it through Realtime on sos_requests.
  */
 export async function POST(request: NextRequest) {
-  const limit = rateLimit(`sos-location:${clientIp(request.headers)}`, 30, 60_000);
+  const limit = await rateLimit(`sos-location:${clientIp(request.headers)}`, 30, 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Too many requests." }, { status: 429 });
 
   const parsed = sosLocationUpdateSchema.safeParse(await request.json().catch(() => null));

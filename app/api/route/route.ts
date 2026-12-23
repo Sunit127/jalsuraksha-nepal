@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
   const baseUrl = process.env.VALHALLA_URL;
   if (!baseUrl) return NextResponse.json({ fallback: true, reason: "Routing service not configured." }, { status: 503 });
 
-  const limit = rateLimit(`route:${clientIp(request.headers)}`, 60, 60_000);
+  const limit = await rateLimit(`route:${clientIp(request.headers)}`, 60, 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Too many route requests." }, { status: 429 });
 
   const body = bodySchema.safeParse(await request.json().catch(() => null));

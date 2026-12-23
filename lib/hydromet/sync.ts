@@ -83,6 +83,8 @@ async function bipad<T>(path: string): Promise<T[]> {
 export type SyncSummary = {
   at: string;
   ok: boolean;
+  /** Last successful sync, kept across failures (see lib/hydromet/feed-health.ts). */
+  lastOkAt?: string;
   riverStations: number;
   rainStations: number;
   freshRiver: number;
@@ -193,6 +195,12 @@ async function runSync(admin: Admin): Promise<SyncSummary> {
   } catch (error) {
     summary.error = error instanceof Error ? error.message : String(error);
     console.error("[hydromet] sync failed", summary.error);
+  }
+  if (summary.ok) summary.lastOkAt = summary.at;
+  else {
+    const { data: prev } = await admin.from("app_settings").select("value").eq("key", "hydromet_last_sync").maybeSingle();
+    const p = prev?.value as Partial<SyncSummary> | undefined;
+    summary.lastOkAt = p?.lastOkAt ?? (p?.ok ? p.at : undefined);
   }
   await admin.from("app_settings").upsert({ key: "hydromet_last_sync", value: summary as unknown as NonNullable<Json> });
   await Promise.all([refreshRainForecast(admin, now), refreshRiverForecast(admin, now)]);

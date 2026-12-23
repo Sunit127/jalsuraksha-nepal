@@ -11,7 +11,7 @@ import { IMAGE_EXTENSION, MAX_UPLOAD_BYTES, detectImageType } from "@/lib/valida
  * bytes and stored under a random server-generated name.
  */
 export async function POST(request: NextRequest) {
-  const limit = rateLimit(`upload:${clientIp(request.headers)}`, 10, 10 * 60_000);
+  const limit = await rateLimit(`upload:${clientIp(request.headers)}`, 10, 10 * 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Too many uploads. Try again later." }, { status: 429 });
 
   let form: FormData;

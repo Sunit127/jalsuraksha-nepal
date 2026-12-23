@@ -10,7 +10,14 @@ import { firstIssue, sosFormSchema } from "@/lib/validation/schemas";
  * receives realtime updates; otherwise the tracking token is the fallback.
  */
 export async function POST(request: NextRequest) {
-  const limit = rateLimit(`sos:${clientIp(request.headers)}`, 6, 10 * 60_000);
+  const session = await getSessionContext();
+  // Signed-in (incl. anonymous) devices are limited per device. Guests are
+  // limited per IP, generously: mobile carriers in Nepal put many phones
+  // behind one IP, and a flood brings many genuine SOS at once. The SOS
+  // service also folds repeat requests from the same place into one.
+  const limit = session.userId
+    ? await rateLimit(`sos:u:${session.userId}`, 6, 10 * 60_000)
+    : await rateLimit(`sos:ip:${clientIp(request.headers)}`, 40, 10 * 60_000);
   if (!limit.ok) {
     return NextResponse.json(
       { error: "Too many SOS requests from this device. If you are in danger, call 100 or 102." },
@@ -30,7 +37,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: firstIssue(parsed.error) }, { status: 422 });
   }
 
-  const session = await getSessionContext();
   try {
     const result = await createSosRequest(parsed.data, { userId: session.userId, source: "app" });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 500 });

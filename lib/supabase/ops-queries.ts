@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { after } from "next/server";
 import { applyLiveReadings, type DataMode, type HydrometStation, type LiveRiskZone } from "@/lib/hydromet/live";
 import { maybeSyncHydromet } from "@/lib/hydromet/sync";
+import type { FeedSummary } from "@/lib/hydromet/feed-health";
 import type {
   Alert,
   HazardReport,
@@ -43,7 +44,7 @@ export type OpsSnapshot = {
   hospitals: Hospital[];
   stations: HydrometStation[];
   dataMode: DataMode;
-  hydrometSync: { at: string; ok: boolean; error?: string } | null;
+  hydrometSync: FeedSummary | null;
   teamLocations: Database["public"]["Tables"]["team_locations"]["Row"][];
   fetchedAt: string;
   ok: boolean;
