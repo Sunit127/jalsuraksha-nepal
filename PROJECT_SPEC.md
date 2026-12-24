@@ -55,7 +55,7 @@ team view) sharing one live database:
 | Reference data | BIPAD portal (facilities), OpenStreetMap via Overpass (wards, community buildings) | `npm run data:import`; see `docs/REAL_DATA.md` |
 | Routing | Valhalla on OpenStreetMap roads: the public FOSSGIS instance (`https://valhalla1.openstreetmap.de`, fair use, demo scale) on the hosted app, or self-hosted for production | `VALHALLA_URL`; `docker-compose.routing.yml` for self-hosting; offline demo network as fallback |
 | Mobile apps | Capacitor 9 (`android/`, `ios/`) | Load the hosted website, so web changes reach the apps without a new build; `capacitor.config.ts` gives each platform its own push plugin |
-| App push | Firebase Cloud Messaging | Android: `@capacitor/push-notifications`; iOS: `@capacitor-firebase/messaging` (APNs token → FCM token); server side in `lib/services/fcm.ts` |
+| App push | Firebase Cloud Messaging | Android: `@capacitor/push-notifications`; iOS: `@capacitor-firebase/messaging` (APNs token → FCM token); server side in `lib/services/fcm.ts`. Android repeats the siren until stopped (`FloodAlarmService`). iPhone builds without Apple push (free account) use the opt-in flood watch: background location keeps the app running and it polls `/api/public/alerts` every 20 s (`ios/App/App/FloodWatch.swift`); it stops if the app is swiped away |
 | Charts | Recharts | Operations analytics |
 | Tests | Vitest | Pure business logic |
 | Hosting | Vercel | |

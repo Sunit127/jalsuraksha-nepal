@@ -4,7 +4,9 @@
 # 7 days: run this again to renew it.
 #
 # Push entitlements are left out because free accounts cannot use them, so this
-# build has no lock-screen siren. The project files are not changed.
+# build has no lock-screen siren. Xcode reads them from the project even when the
+# setting is blanked on the command line, so this builds a temporary copy of the
+# project without them. The real project is not changed.
 #
 # Optional: TEAM_ID=XXXXXXXXXX (several teams), BUNDLE_ID=... (ID already taken).
 set -euo pipefail
@@ -28,7 +30,8 @@ fi
 
 say "Looking for your iPhone"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+FREE_PROJECT=ios/App/App-free-signing.xcodeproj
+trap 'rm -rf "$tmp" "$FREE_PROJECT"' EXIT
 xcrun devicectl list devices --json-output "$tmp/devices.json" >/dev/null \
   || die "Xcode could not list devices. Open Xcode, let it finish setting up, then try again."
 UDID=$(node -e '
@@ -44,14 +47,20 @@ UDID=$(node -e '
 
 say "Preparing the iOS project"
 npx cap sync ios
+rm -rf "$FREE_PROJECT"
+cp -R ios/App/App.xcodeproj "$FREE_PROJECT"
+sed '/CODE_SIGN_ENTITLEMENTS = /d' ios/App/App.xcodeproj/project.pbxproj >"$FREE_PROJECT/project.pbxproj"
+# The scheme names the project it builds: point it at the copy.
+SCHEME=xcshareddata/xcschemes/App.xcscheme
+sed 's/container:App\.xcodeproj/container:App-free-signing.xcodeproj/' "ios/App/App.xcodeproj/$SCHEME" >"$FREE_PROJECT/$SCHEME"
 
 say "Building and signing (the first build takes several minutes)"
 DD="$HOME/Library/Developer/Xcode/DerivedData/JalSuraksha-install"
 LOG="$HOME/Library/Logs/jalsuraksha-iphone-build.log"
-args=(-project ios/App/App.xcodeproj -scheme App -configuration Release
+args=(-project "$FREE_PROJECT" -scheme App -configuration Release
   -destination "id=$UDID" -derivedDataPath "$DD"
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration
-  "DEVELOPMENT_TEAM=$TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGN_ENTITLEMENTS=)
+  "DEVELOPMENT_TEAM=$TEAM_ID" CODE_SIGN_STYLE=Automatic)
 [ -z "${BUNDLE_ID:-}" ] || args+=("PRODUCT_BUNDLE_IDENTIFIER=$BUNDLE_ID")
 if ! xcodebuild "${args[@]}" build >"$LOG" 2>&1; then
   grep -E 'error:' "$LOG" | sort -u | head -15 >&2 || tail -20 "$LOG" >&2

@@ -18,3 +18,4 @@ services:
       - build_elevation=False
       - force_rebuild=False
       - server_threads=4
+      

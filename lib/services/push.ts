@@ -59,6 +59,12 @@ export function alertPushPayload(alert: PushableAlert): AlertPushPayload {
   };
 }
 
+/** One alert for the iPhone app's flood watch; `rank` lets it ring again when an alert gets more severe. */
+export function alertFeedItem(alert: PushableAlert) {
+  const { title, body, urgent } = alertPushPayload(alert);
+  return { id: alert.id, title, body, urgent, rank: SEVERITY_RANK[alert.severity] };
+}
+
 /** Seconds the push service keeps trying to deliver (until the alert expires, max 24 h). */
 export function pushTtlSeconds(alert: Pick<Alert, "expires_at">, now = Date.now()): number {
   if (!alert.expires_at) return MAX_TTL_S;

@@ -348,7 +348,7 @@ The apps contain the citizen and rescue portals; the operations dashboard is web
 
 `android/` is a [Capacitor](https://capacitorjs.com) app that loads the live website, so the web app and the Android app share one codebase. Every page works in both. On top of the website the app adds:
 
-- **Siren with the phone locked:** flood alerts arrive through Firebase Cloud Messaging on a "Flood alarms" notification channel. The channel plays a 30-second siren on the *alarm* volume, with vibration and full text on the lock screen.
+- **Siren with the phone locked:** flood alerts arrive through Firebase Cloud Messaging on a "Flood alarms" notification channel. The siren plays on the *alarm* volume, with vibration and full text on the lock screen, and high and danger alerts repeat it until someone presses *Stop siren*, opens or dismisses the alert, or five minutes pass (`FloodAlarmService.java`, `FloodAlarm.java`). Android blocks this only after a *Force stop* in the phone's settings, until the app is opened again.
 - **SOS location in the background:** a foreground service keeps sending the caller's GPS with the screen locked or the app in the background, and shows an Android notification while it runs.
 - **No tap needed for the in-app siren** (the app's WebView allows sound).
 - **Phone setup checklist** (profile page, and the home screen while something needs fixing): checks that notifications are allowed, the "Flood alarms" channel is loud and battery optimisation is off, opens the right Android settings screen for each, and gives the extra step Xiaomi, OPPO/realme, vivo, Huawei and Samsung phones need.
@@ -397,7 +397,12 @@ Push uses `@capacitor-firebase/messaging` on iOS (it turns the Apple token into 
 3. Download and unzip the artifact, drag `JalSuraksha-unsigned.ipa` into Sideloadly, enter your Apple ID, and press Start.
 4. On the iPhone: Settings → General → VPN & Device Management → your Apple ID → **Trust**. Open JalSuraksha.
 
-With a free Apple ID the app stops opening after **7 days** (sideload it again), and at most 3 sideloaded apps can be installed. Apple doesn't give free accounts **push notifications**, so in this version the siren rings only while the app is open; background SOS location, the in-app siren and everything else work. Lock-screen alarms need the paid account and TestFlight below.
+With a free Apple ID the app stops opening after **7 days** (sideload it again), and at most 3 sideloaded apps can be installed. Apple doesn't give free accounts **push notifications**, so this version uses the *flood watch* instead.
+
+**Flood watch (closed-app siren without Apple push):** turn it on in the app under *Phone setup* (home screen or profile page) and allow notifications and location. The app then stays running in the background, asks `/api/public/alerts` every 20 seconds, and rings the siren itself for up to three minutes, even with the silent switch on. Limits:
+- It works with the app in the background or the phone locked, but **not after swiping the app away** in the app switcher. iPhone stops the app then; it tries to show a "Flood alarm is OFF" notification, and one also appears after 30 minutes without contact.
+- iPhone only keeps apps running like this through location access, so the location indicator shows and battery use is higher. The position is not read or sent.
+- It is meant for testing and demos. Builds with Apple push (paid account, below) don't use it and ring even after the app is swiped away.
 
 **Build and install on iPhones (TestFlight), one-time setup:**
 1. In [App Store Connect](https://appstoreconnect.apple.com) → Apps → **+** → New App: platform iOS, name *JalSuraksha*, bundle ID `np.jalsuraksha.app` (register it under Certificates, Identifiers & Profiles → Identifiers if it is not offered; tick *Push Notifications* and *Time Sensitive Notifications*), SKU `jalsuraksha`.

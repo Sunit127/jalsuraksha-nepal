@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertPushPayload, isEscalation, pushConfigured, pushTtlSeconds, shouldPushAlert } from "@/lib/services/push";
+import { alertFeedItem, alertPushPayload, isEscalation, pushConfigured, pushTtlSeconds, shouldPushAlert } from "@/lib/services/push";
 import { pushSubscriptionSchema } from "@/lib/validation/schemas";
 
 const NOW = Date.parse("2026-10-01T06:00:00Z");
@@ -12,6 +12,14 @@ const alert = {
   is_active: true,
   expires_at: "2026-10-01T08:00:00Z",
 };
+
+describe("alertFeedItem", () => {
+  it("gives the iPhone flood watch the push texts and a rank that rises with severity", () => {
+    const { title, body } = alertPushPayload(alert);
+    expect(alertFeedItem(alert)).toEqual({ id: "a1", title, body, urgent: true, rank: 3 });
+    expect(alertFeedItem({ ...alert, severity: "watch" })).toMatchObject({ urgent: false, rank: 1 });
+  });
+});
 
 describe("shouldPushAlert", () => {
   it("pushes active, unexpired official alerts", () => {
