@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { House, Map, CircleUserRound, Siren, TriangleAlert, WifiOff, LogIn } from "lucide-react";
+import { House, LifeBuoy, Map, CircleUserRound, Siren, TriangleAlert, WifiOff, LogIn } from "lucide-react";
 import { AlertAlarm } from "@/components/alerts/alert-alarm";
 import { Logo } from "@/components/shared/logo";
 import { useCitizenData } from "@/components/shared/citizen-data";
@@ -90,6 +90,12 @@ export function CitizenShell({ children }: { children: React.ReactNode }) {
               )}
             </div>
           </div>
+          {session.role === "rescue" && (
+            <Link href="/rescue" className="flex items-center justify-center gap-2 bg-navy px-4 py-2 text-sm font-semibold text-white">
+              <LifeBuoy className="size-4" aria-hidden />
+              {t("account.profile.workspace", { role: t("account.profile.role.rescue") })}
+            </Link>
+          )}
           <OfflineBanner />
           {dataMode === "simulation" && <SimulationBanner />}
         </header>

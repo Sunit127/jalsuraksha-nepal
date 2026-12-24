@@ -29,12 +29,15 @@ export function isStaffRole(role: AppRole | null | undefined): boolean {
   return role === "operator" || role === "admin";
 }
 
-/** Where a user lands after signing in. */
-export function homeForRole(role: AppRole | null | undefined): string {
+/**
+ * Where a user lands after signing in. The Android and iOS apps have no
+ * operations dashboard, so staff open the rescue portal there.
+ */
+export function homeForRole(role: AppRole | null | undefined, { mobileApp = false } = {}): string {
   switch (role) {
     case "operator":
     case "admin":
-      return "/dashboard";
+      return mobileApp ? "/rescue" : "/dashboard";
     case "rescue":
       return "/rescue";
     default:
@@ -47,7 +50,8 @@ export function homeForRole(role: AppRole | null | undefined): string {
  * ?next=https://evil.example).
  */
 export function safeRedirectPath(next: string | null | undefined, fallback: string): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) {
+  // Browsers drop control characters and read "\\" as "/", so "/<tab>/evil" is external too.
+  if (!next || !next.startsWith("/") || next.startsWith("//") || /[\\\u0000-\u001f]/.test(next)) {
     return fallback;
   }
   return next;

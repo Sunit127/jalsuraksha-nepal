@@ -4,6 +4,7 @@ import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Building2, KeyRound, Loader2, Phone, ShieldCheck, UserRound } from "lucide-react";
 import { demoSignIn, staffSignIn, type AuthFormState } from "@/app/auth/actions";
+import { GoogleButton } from "@/components/auth/google-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -25,8 +26,12 @@ export function LoginPanel({
   demoAccounts,
   demoMode,
   smsMode,
+  googleEnabled,
+  googleFailed,
 }: {
   next?: string;
+  googleEnabled: boolean;
+  googleFailed: boolean;
   demoAccounts: DemoAccount[];
   demoMode: boolean;
   smsMode: SmsMode;
@@ -36,9 +41,17 @@ export function LoginPanel({
     <Card className="overflow-hidden shadow-2xl">
       <CardHeader className="pb-1">
         <CardTitle className="text-xl">{t("account.login.title")}</CardTitle>
-        <CardDescription>{t("account.login.intro")}</CardDescription>
+        <CardDescription>{t(googleEnabled ? "account.login.introGoogle" : "account.login.intro")}</CardDescription>
       </CardHeader>
       <CardContent className="pt-3">
+        {googleEnabled && (
+          <div className="mb-5 grid gap-4">
+            <GoogleButton next={next} failed={googleFailed} />
+            <p className="flex items-center gap-3 text-xs text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+              {t("account.login.or")}
+            </p>
+          </div>
+        )}
         <Tabs defaultValue="citizen">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="citizen">

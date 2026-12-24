@@ -1,5 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import {
   ArrowRight,
   Gauge,
@@ -13,12 +15,23 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/shared/logo";
 import { Button } from "@/components/ui/button";
+import { homeForRole } from "@/lib/auth/roles";
+import { getSessionContext } from "@/lib/auth/session";
+import { isMobileAppUserAgent } from "@/lib/native/mobile-app";
 import { DEMO_MODE } from "@/lib/supabase/env";
 import monsoonResponseImage from "@/public/images/jalsuraksha-monsoon-response.png";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { getT } from "@/lib/i18n/server";
 
 export default async function LandingPage() {
+  // The apps skip this website page: straight to the person's portal, or to
+  // sign-in (which offers SOS and "continue without signing in").
+  if (isMobileAppUserAgent((await headers()).get("user-agent"))) {
+    const session = await getSessionContext();
+    if (!session.userId) redirect("/auth/login");
+    redirect(session.isAnonymous ? "/citizen" : homeForRole(session.role, { mobileApp: true }));
+  }
+
   const { t } = await getT();
   const pillars = [
     { title: t("landing.pillars.knowTitle"), icon: Gauge, body: t("landing.pillars.knowBody"), tone: "text-high-ink bg-high-soft" },

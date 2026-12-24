@@ -5,6 +5,7 @@ import { Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { updateUserRole } from "@/app/dashboard/actions";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ROLE_LABEL } from "@/lib/auth/roles";
 import { formatPhone, timeAgo } from "@/lib/utilities/format";
@@ -13,6 +14,7 @@ import type { AppRole } from "@/types/domain";
 type UserRow = {
   id: string;
   full_name: string | null;
+  email: string | null;
   phone: string | null;
   role: AppRole;
   rescue_team_id: string | null;
@@ -22,7 +24,19 @@ type UserRow = {
 type TeamRow = { id: string; call_sign: string; name: string };
 
 export function UsersTable({ users, teams, currentUserId }: { users: UserRow[]; teams: TeamRow[]; currentUserId: string }) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const shown = q ? users.filter((u) => [u.full_name, u.email, u.phone].some((v) => v?.toLowerCase().includes(q))) : users;
   return (
+    <div className="grid gap-3">
+    <Input
+      type="search"
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+      placeholder="Search name, email or phone"
+      aria-label="Search users"
+      className="max-w-sm"
+    />
     <div className="relative overflow-x-auto rounded-xl border bg-card">
       <table className="w-full min-w-[720px] text-sm">
         <thead className="bg-muted/60 text-left text-xs text-muted-foreground">
@@ -35,11 +49,13 @@ export function UsersTable({ users, teams, currentUserId }: { users: UserRow[]; 
           </tr>
         </thead>
         <tbody className="divide-y">
-          {users.map((u) => (
+          {shown.map((u) => (
             <UserRowEditor key={`${u.id}:${u.role}:${u.rescue_team_id}`} user={u} teams={teams} isSelf={u.id === currentUserId} />
           ))}
         </tbody>
       </table>
+      {shown.length === 0 && <p className="p-4 text-sm text-muted-foreground">No users match.</p>}
+    </div>
     </div>
   );
 }
@@ -62,6 +78,7 @@ function UserRowEditor({ user, teams, isSelf }: { user: UserRow; teams: TeamRow[
     <tr>
       <td className="px-4 py-2">
         <p className="font-medium">{user.full_name ?? <span className="text-muted-foreground">Unnamed (guest/citizen)</span>}{isSelf && <span className="ml-1 text-xs text-muted-foreground">(you)</span>}</p>
+        {user.email && <p className="text-xs text-muted-foreground">{user.email}</p>}
         <p className="text-xs text-muted-foreground">Joined {timeAgo(user.created_at)}</p>
       </td>
       <td className="px-4 py-2 tabular">{formatPhone(user.phone)}</td>

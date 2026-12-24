@@ -1,8 +1,12 @@
+import { headers } from "next/headers";
 import { RescueConsole } from "@/components/rescue/rescue-console";
+import type { OpenSos } from "@/components/rescue/open-sos-board";
 import { RescueTeamsBoard } from "@/components/rescue/rescue-teams-board";
 import { authorize } from "@/lib/auth/session";
 import { ROLE_LABEL, isStaffRole } from "@/lib/auth/roles";
+import { isMobileAppUserAgent } from "@/lib/native/mobile-app";
 import { SOS_STAFF_COLUMNS, type StaffSos } from "@/lib/supabase/ops-queries";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { uuidSchema } from "@/lib/validation/schemas";
 
@@ -10,10 +14,32 @@ export const dynamic = "force-dynamic";
 
 const hoursAgoIso = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
 
+/** Every open SOS with short-lived photo links; null when it cannot be loaded. */
+async function loadOpenSos(supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>): Promise<OpenSos[] | null> {
+  // The database function checks the caller's role itself.
+  const { data, error } = await supabase.rpc("open_sos_for_rescue");
+  if (error) {
+    console.error("[rescue] open SOS list failed", error.message);
+    return null;
+  }
+  const urls = new Map<string, string>();
+  const paths = data.flatMap((s) => (s.photo_path ? [s.photo_path] : []));
+  if (paths.length) {
+    try {
+      const { data: signed } = await createSupabaseAdminClient().storage.from("sos-photos").createSignedUrls(paths, 60 * 30);
+      for (const s of signed ?? []) if (s.path && s.signedUrl) urls.set(s.path, s.signedUrl);
+    } catch (err) {
+      console.error("[rescue] could not sign SOS photos", err);
+    }
+  }
+  return data.map((s) => ({ ...s, photoUrl: s.photo_path ? (urls.get(s.photo_path) ?? null) : null }));
+}
+
 /**
  * Rescue console.
- *  - Rescue crew: their own team only (the ?team= parameter is ignored; RLS
- *    also limits them to their team's rows).
+ *  - Rescue crew: their own team's missions (the ?team= parameter is ignored;
+ *    RLS also limits them to their team's rows) plus a read-only list of every
+ *    open SOS from open_sos_for_rescue().
  *  - Staff (operator/admin): an "All teams" board, or ?team=<id> to open any
  *    team's console and record progress on its behalf.
  */
@@ -49,6 +75,7 @@ export default async function RescuePage({ searchParams }: PageProps<"/rescue">)
         incidents={(incidents as StaffSos[] | null) ?? []}
         userName={userName}
         roleLabel={ROLE_LABEL[auth.session.role]}
+        dashboardLinks={!isMobileAppUserAgent((await headers()).get("user-agent"))}
       />
     );
   }
@@ -58,7 +85,7 @@ export default async function RescuePage({ searchParams }: PageProps<"/rescue">)
   }
 
   const since = hoursAgoIso(24);
-  const [{ data: team }, { data: assignments }, { data: hospitalRows }] = await Promise.all([
+  const [{ data: team }, { data: assignments }, { data: hospitalRows }, { data: teams }, openSos] = await Promise.all([
     supabase.from("rescue_teams").select("*").eq("id", teamId).maybeSingle(),
     supabase
       .from("rescue_assignments")
@@ -68,6 +95,8 @@ export default async function RescuePage({ searchParams }: PageProps<"/rescue">)
       .order("assigned_at", { ascending: false })
       .limit(30),
     supabase.from("facilities").select("id, name, latitude, longitude, phone").eq("kind", "hospital"),
+    supabase.from("rescue_teams").select("id, call_sign"),
+    loadOpenSos(supabase),
   ]);
 
   const sosIds = [...new Set((assignments ?? []).map((a) => a.sos_id))];
@@ -82,6 +111,8 @@ export default async function RescuePage({ searchParams }: PageProps<"/rescue">)
       assignments={assignments ?? []}
       incidents={(incidents as StaffSos[] | null) ?? []}
       userName={userName}
+      openSos={openSos}
+      teams={teams ?? []}
       staffView={staff ? { roleLabel: ROLE_LABEL[auth.session.role] } : null}
       hospitals={(hospitalRows ?? []).map((h) => ({ id: h.id, name: h.name, latitude: h.latitude, longitude: h.longitude, phone: h.phone ?? undefined }))}
     />

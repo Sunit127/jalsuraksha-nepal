@@ -31,6 +31,7 @@ and rescue teams update their mission status in real time.
 - [Tech stack](#tech-stack)
 - [Getting started](#getting-started) (installation, environment variables, Supabase, database, demo accounts)
 - [Development, testing and build](#development-testing-and-build)
+- [Google sign-in](#google-sign-in)
 - [Android app](#android-app)
 - [iOS app](#ios-app)
 - [Deployment](#deployment)
@@ -329,6 +330,19 @@ Test coverage:
 - **Unit (Vitest, 132 tests):** flood risk engine, SOS priority engine, routing (including the demo re-route), Valhalla routing (polyline decoding, hazard exclusion, blocked baseline), live DHM readings (freshness, station selection, stale "above danger" handling, gauge alerts), reference-data import (de-duplication, ward ring assembly), incident state machines, role authorization, input validation, upload magic bytes, SMS parser and delivery, ops metrics, OTP error mapping.
 - **Database (pgTAP, 50 tests):** team-position privacy, data-mode and live-reading write protection, facilities admin-only, closed-until-capacity shelters, RLS isolation between citizens, anonymous/guest-session limits, role-escalation guard, workflow authorization and transitions, no double-booking of teams, dispatch conflicts between operators, no self-confirmation of hazards, visibility broadcast triggers.
 - **End to end (scripted with Playwright during development, not committed):** the full 14-step scenario across three browsers; phone OTP; GPS denied + no anonymous auth; operator connection drop and recovery. An axe WCAG 2 A/AA audit passes on all 18 screens, with no horizontal overflow at 360 px.
+
+## Google sign-in
+
+Citizens and rescue teams can sign in with Google on the website and in both apps. The button appears once Google is enabled in Supabase:
+
+1. **Google Cloud Console** → *APIs & Services*: set up the OAuth consent screen (External, then **Publish**; while it is in *Testing* only listed test users can sign in). Create an **OAuth client ID** of type **Web application** with the authorised redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`. The same web client serves the Android and iOS apps.
+2. **Supabase** → *Authentication → Sign In / Providers → Google*: enable it and paste the client ID and secret. Keep **Confirm email** on under *Email*, so nobody can pre-register someone else's Gmail address.
+3. **Supabase** → *Authentication → URL Configuration*: set the site URL to `https://jalsuraksha-nepal.vercel.app` and add both redirect URLs: `https://jalsuraksha-nepal.vercel.app/auth/callback` and `https://jalsuraksha-nepal.vercel.app/auth/app-return`.
+4. Apply the database migrations (`npm run db:push`); `20261224000015_rescue_open_sos.sql` gives rescue teams the list of all open SOS.
+
+**Approve a rescuer:** they sign in once with Google (everyone starts as a citizen). An admin then opens *Users & roles* on the website, finds their email, sets the role to **Rescue Team** and picks their team. The rescue portal opens the next time they open the app.
+
+The apps contain the citizen and rescue portals; the operations dashboard is website-only. Apps installed before this feature must be updated once to sign in with Google.
 
 ## Android app
 
