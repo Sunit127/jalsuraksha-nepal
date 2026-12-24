@@ -47,13 +47,15 @@ team view) sharing one live database:
 | UI | React 19, TypeScript, Tailwind CSS v4, shadcn/ui, Lucide | Design tokens in `app/globals.css` |
 | Forms / validation | React Hook Form + Zod | Same Zod schemas on client and server |
 | Data | Supabase PostgreSQL | SQL migrations in `supabase/migrations` |
-| Auth | Supabase Auth | Phone OTP (citizens), email/password (staff), anonymous sessions (guest SOS) |
+| Auth | Supabase Auth | Google (citizens and rescue crews; button shown only when enabled in Supabase), phone OTP (citizens), email/password (staff), anonymous sessions (guest SOS) |
 | Realtime | Supabase Realtime `postgres_changes` + one public broadcast topic | RLS-filtered per subscriber; `public:visibility` announces rows that stop being public |
 | Files | Supabase Storage | `sos-photos` (private), `hazard-photos` (public) |
 | Maps | Leaflet + react-leaflet + OpenStreetMap tiles | Lazy-loaded client-only |
 | Live hydro-met data | DHM (hydrology.gov.np) gauges and rain stations via the BIPAD portal API | `lib/hydromet/*`; synced into `hydromet_stations` (lazy `after()` every 10 min, or `/api/hydromet/sync` from a scheduler) |
 | Reference data | BIPAD portal (facilities), OpenStreetMap via Overpass (wards, community buildings) | `npm run data:import`; see `docs/REAL_DATA.md` |
 | Routing | Valhalla on OpenStreetMap roads: the public FOSSGIS instance (`https://valhalla1.openstreetmap.de`, fair use, demo scale) on the hosted app, or self-hosted for production | `VALHALLA_URL`; `docker-compose.routing.yml` for self-hosting; offline demo network as fallback |
+| Mobile apps | Capacitor 9 (`android/`, `ios/`) | Load the hosted website, so web changes reach the apps without a new build; `capacitor.config.ts` gives each platform its own push plugin |
+| App push | Firebase Cloud Messaging | Android: `@capacitor/push-notifications`; iOS: `@capacitor-firebase/messaging` (APNs token → FCM token); server side in `lib/services/fcm.ts` |
 | Charts | Recharts | Operations analytics |
 | Tests | Vitest | Pure business logic |
 | Hosting | Vercel | |
@@ -67,9 +69,9 @@ Role is stored in `public.profiles.role` and **only** read from the database
 
 | Role | Auth | Capabilities |
 |---|---|---|
-| `citizen` | Phone OTP (+977) or anonymous (guest SOS) | View alerts, risk map, shelters, safe route; send SOS; report & confirm hazards; track own SOS; set family safety status |
+| `citizen` | Google, phone OTP (+977) or anonymous (guest SOS) | View alerts, risk map, shelters, safe route; send SOS; report & confirm hazards; track own SOS; set family safety status |
 | `operator` | Email/password | Operations dashboard; view all SOS; acknowledge; assign teams; override priority; record a team's progress reported by radio/phone (same transitions as the rescue console, logged as the operator); resolve; manage shelters occupancy; review hazards; publish alerts |
-| `rescue` | Email/password, linked to one `rescue_teams` row | View own team's assignments; accept; update status (en route → arrived → in progress → completed) |
+| `rescue` | Google or email/password, approved by an admin who sets the role and links one `rescue_teams` row | View every open SOS with location, contact and photo (read-only, `open_sos_for_rescue()`); view own team's assignments; accept; update status (en route → arrived → in progress → completed) |
 | `admin` | Email/password | Everything an operator can do + manage users' roles, rescue teams, shelters, alerts, demo reset |
 
 Guest SOS: pressing **EMERGENCY SOS** never requires an account. The client
@@ -78,6 +80,23 @@ the person can receive realtime updates; a secret tracking token + 6 s polling
 is the fallback, and the UI only says "live" when realtime can actually
 deliver. Anonymous sessions can **only** own their SOS — they cannot post or
 confirm hazard reports (`is_permanent_user()` in RLS).
+
+Google sign-in: Supabase OAuth with PKCE, finishing at `/auth/callback`. New
+Google accounts are always citizens; an admin promotes rescuers in Users &
+roles. Google blocks sign-in inside a WebView, so the mobile apps open the
+phone's browser, which returns through `/auth/app-return` and an
+`np.jalsuraksha.app://auth` link; the code can only be redeemed by the WebView
+that holds the PKCE verifier.
+
+Mobile app portals: the Android and iOS apps have the citizen and rescue
+portals only. The operations dashboard is website-only (`proxy.ts` sends it to
+`/rescue`, where staff get the "All teams" board). This is detected from the
+user agent and is a display rule, not a security boundary: access is always
+enforced by role checks and RLS.
+
+Rescue access to all open SOS goes through a SECURITY DEFINER function instead
+of a wider RLS policy, so `tracking_token` (which can cancel or move an SOS)
+is never exposed. The list refreshes every 15 s.
 
 Phone OTP: Supabase phone auth. Supabase generates and verifies the code; the
 "Send SMS" auth hook (`/api/auth/send-sms`, Standard Webhooks signature with
@@ -204,8 +223,10 @@ citizens may cancel from any open state. Authoritative table:
 
 | Route | Access | Purpose |
 |---|---|---|
-| `/` | public | Landing: mission, entry points (SOS, citizen app, operations login, demo) |
-| `/auth/login` | public | Citizen phone OTP · Staff email/password · Demo accounts |
+| `/` | public | Landing: mission, entry points (SOS, citizen app, operations login, demo). In the mobile apps: goes to the person's portal, or to sign-in |
+| `/auth/callback` | public | Completes Google sign-in |
+| `/auth/app-return` | public | Sends a finished Google sign-in from the phone's browser back to the app |
+| `/auth/login` | public | Google · Citizen phone OTP · Staff email/password · Demo accounts |
 | `/citizen` | public | Home: risk status, latest alert, map preview, safe route, SOS, nearest shelter, recent hazards, sync status |
 | `/citizen/map` | public | Full live map with layers + legend |
 | `/citizen/route` | public | Safe evacuation route to nearest shelter with hazard re-routing |
@@ -225,7 +246,7 @@ citizens may cancel from any open state. Authoritative table:
 | `/dashboard/data` | operator, admin | Data sources: live/simulation switch, DHM gauges and rain stations, sync now, reference data counts, re-import (admin) |
 | `/dashboard/users` | admin | Role management |
 | `/dashboard/demo` | operator, admin | Presentation mode: scenario script, block bridge, reset |
-| `/rescue` | rescue, operator, admin | Rescue crew: own team's current mission, map, status buttons. Staff: "All teams" board (every team's status and current mission, live) and `?team=<id>` to open any team's console and record progress on its behalf (logged as recorded by the control centre). `?team` is ignored for rescue crews. |
+| `/rescue` | rescue, operator, admin | Rescue crew: own team's current mission, map, status buttons, and all open SOS. Staff: "All teams" board (every team's status and current mission, live) and `?team=<id>` to open any team's console and record progress on its behalf (logged as recorded by the control centre). `?team` is ignored for rescue crews. |
 
 ## 9. Features (MVP scope)
 
@@ -359,6 +380,16 @@ citizens may cancel from any open state. Authoritative table:
     A message without a location estimate is not recorded, and the reply says
     so plainly and gives 100/102 (never implies a call-back).
 
+14. **Android and iOS apps** — the citizen website in a native shell, adding
+    what browsers cannot do: a siren notification with the phone locked, SOS
+    location with the screen locked, and an in-app siren without a tap. On iOS
+    urgent alerts are Time Sensitive notifications that play a 29.5 s siren
+    once. Builds without the Firebase config file work without push: the app
+    never asks for the notification permission and the setup card does not
+    report it. `.github/workflows/ios.yml` compiles every change, uploads an
+    unsigned `.ipa`, and signs and uploads to TestFlight once the App Store
+    Connect secrets are set.
+
 Optional (only after MVP is verified): AI hazard-photo classification, labelled
 "AI-assisted classification — verify before operational use."
 
@@ -474,6 +505,9 @@ queue; it never decides who deserves rescue.
   BIPAD facility data contains duplicates and naming errors (merged on import).
 - SMS OTP requires an SMS provider configured in Supabase (Twilio etc.); demo
   test numbers are provided.
+- iPhone lock-screen sirens need a paid Apple Developer account and Firebase
+  setup, and stay silent when the ring/silent switch is on silent (Apple's
+  Critical Alerts entitlement would lift that).
 - No telecom SMS fallback gateway connected.
 - Rate limiting is in-memory per server instance (not shared across Vercel
   instances); the SOS duplicate check is not atomic across two simultaneous

@@ -13,6 +13,10 @@ import type { CapacitorConfig } from "@capacitor/cli";
  * an FCM token). The two must never be installed in the same app, hence the
  * per-platform includePlugins lists.
  *
+ * Google sign-in runs in the phone's own browser (@capacitor/browser) and comes
+ * back through the np.jalsuraksha.app:// link (@capacitor/app), because Google
+ * blocks sign-in inside a WebView.
+ *
  * CAP_SERVER_URL selects the site (defaults to production). FCM_ENABLED=1 is
  * set by the build when the Firebase config file (google-services.json /
  * GoogleService-Info.plist) is present; the page reads it from the user agent
@@ -33,13 +37,13 @@ const config: CapacitorConfig = {
   },
   appendUserAgent: `JalSurakshaApp/1${fcm ? " fcm/1" : ""}`,
   android: {
-    includePlugins: ["@capacitor-community/background-geolocation", "@capacitor/push-notifications"],
+    includePlugins: ["@capacitor/app", "@capacitor/browser", "@capacitor-community/background-geolocation", "@capacitor/push-notifications"],
     // Keeps background location updates flowing past 5 minutes
     // (capacitor-community/background-geolocation#89).
     useLegacyBridge: true,
   },
   ios: {
-    includePlugins: ["@capacitor-community/background-geolocation", "@capacitor-firebase/messaging"],
+    includePlugins: ["@capacitor/app", "@capacitor/browser", "@capacitor-community/background-geolocation", "@capacitor-firebase/messaging"],
     // The page fills the screen; safe areas are handled in CSS (env(safe-area-inset-*)).
     contentInset: "never",
   },

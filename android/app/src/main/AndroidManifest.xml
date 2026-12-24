@@ -22,6 +22,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Google sign-in returns from the phone's browser (lib/native/mobile-app.ts). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="np.jalsuraksha.app" android:host="auth" />
+            </intent-filter>
+
         </activity>
 
         <!-- Flood alerts from FCM ring on the siren channel the app creates at start. -->

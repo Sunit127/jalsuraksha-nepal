@@ -2,7 +2,7 @@
 -- Run with: npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(58);
+select plan(66);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures: one user per role (profiles are created by the auth trigger)
@@ -211,6 +211,35 @@ select throws_ok($$ insert into public.push_subscriptions (endpoint, p256dh, aut
 set local role authenticated;
 select pg_temp.act_as('11111111-1111-4111-8111-111111111111');
 select throws_ok($$ select count(*) from public.push_subscriptions $$, '42501', null, 'signed-in users cannot read others'' push subscriptions');
+reset role;
+
+-- Rescue members see every open SOS through open_sos_for_rescue(), nothing more
+update public.sos_requests set status = 'received' where id = 'bbbbbbbb-0000-4000-8000-000000000002';
+insert into public.sos_requests (id, reference_code, phone, latitude, longitude, situation, status)
+values ('bbbbbbbb-0000-4000-8000-000000000010', 'SOS-NEP-9010', '+9779800000010', 27.6, 84.4, 'other', 'cancelled');
+select ok(pg_get_function_result('public.open_sos_for_rescue()'::regprocedure) not like '%tracking_token%',
+  'the rescue list never returns the secret tracking token');
+set local role anon;
+select throws_ok($$ select * from public.open_sos_for_rescue() $$, '42501', null, 'visitors cannot call the rescue list');
+reset role;
+set local role authenticated;
+select pg_temp.act_as('44444444-4444-4444-8444-444444444444');
+select ok(exists (select 1 from public.open_sos_for_rescue() where reference_code = 'SOS-NEP-9002' and assigned_team_id is null),
+  'a rescuer sees an open SOS no team is assigned to');
+select ok(not exists (select 1 from public.open_sos_for_rescue() where status in ('resolved', 'cancelled')),
+  'closed requests are not in the rescue list');
+select is((select count(*) from public.sos_requests where id = 'bbbbbbbb-0000-4000-8000-000000000002')::int, 0,
+  'a rescuer still cannot read another team''s SOS row directly');
+select pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+select is((select count(*) from public.open_sos_for_rescue())::int, 0, 'a citizen gets nothing from the rescue list');
+reset role;
+select set_config('request.jwt.claims', '', true);
+update public.profiles set rescue_team_id = null where id = '44444444-4444-4444-8444-444444444444';
+set local role authenticated;
+select pg_temp.act_as('44444444-4444-4444-8444-444444444444');
+select is((select count(*) from public.open_sos_for_rescue())::int, 0, 'a rescue account without a team gets nothing');
+select pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+select ok((select count(*) from public.open_sos_for_rescue()) > 0, 'staff can use the rescue list');
 reset role;
 
 select * from finish();

@@ -7,6 +7,7 @@ import {
   Baby,
   CheckCircle2,
   HeartPulse,
+  House,
   LayoutGrid,
   Loader2,
   LogOut,
@@ -25,6 +26,7 @@ import { signOut } from "@/app/auth/actions";
 import { recordTeamUpdate, setTeamStatus } from "@/app/dashboard/actions";
 import { setAvailability, updateMissionStatus } from "@/app/rescue/actions";
 import { LiveMap } from "@/components/map";
+import { OpenSosBoard, type OpenSos } from "@/components/rescue/open-sos-board";
 import { LocationShare } from "@/components/rescue/location-share";
 import { DesktopAlertsToggle } from "@/components/shared/desktop-alerts-toggle";
 import { LogoMark } from "@/components/shared/logo";
@@ -69,6 +71,8 @@ export function RescueConsole({
   userName,
   staffView = null,
   hospitals = [],
+  openSos = null,
+  teams = [],
 }: {
   teamId: string | null;
   team: RescueTeam | null;
@@ -79,6 +83,9 @@ export function RescueConsole({
   staffView?: { roleLabel: string } | null;
   /** Real hospitals in the pilot area (BIPAD), for the mission map. */
   hospitals?: Hospital[];
+  /** Every open SOS (null = could not be loaded). */
+  openSos?: OpenSos[] | null;
+  teams?: Pick<RescueTeam, "id" | "call_sign">[];
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -240,6 +247,9 @@ export function RescueConsole({
           <span className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase", live ? "bg-safe/20 text-emerald-300" : "bg-white/10 text-slate-300")}>
             <Radio className="size-3.5" aria-hidden /> {live ? "Live" : "Connecting"}
           </span>
+          <Button asChild variant="ghost" size="icon-sm" className="text-slate-300 hover:bg-white/10 hover:text-white">
+            <Link href="/citizen" aria-label="Open the citizen app"><House /></Link>
+          </Button>
           <form action={signOut}>
             <Button type="submit" variant="ghost" size="icon-sm" className="text-slate-300 hover:bg-white/10 hover:text-white" aria-label="Sign out">
               <LogOut />
@@ -428,6 +438,8 @@ export function RescueConsole({
                 </div>
               </section>
             )}
+
+            <OpenSosBoard sos={openSos} teams={teams} team={team} hospitals={hospitals} />
 
             {history.length > 0 && (
               <section className="rounded-2xl border bg-card p-4">

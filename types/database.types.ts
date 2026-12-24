@@ -358,6 +358,29 @@ isOneToOne: true
 "_set_sos_status":
 { Args: { "p_actor_role": string,"p_note": string,"p_sos": Database["public"]['Tables']["sos_requests"]['Row'],"p_to": Database["public"]['Enums']["sos_status"] }; Returns: undefined
                            },
+"open_sos_for_rescue":
+{ Args: never; Returns: {
+              "assigned_team_id": string | null,
+              "children_count": number,
+              "created_at": string,
+              "description": string | null,
+              "effective_priority": Database["public"]['Enums']["priority_level"] | null,
+              "elderly_count": number,
+              "id": string,
+              "injured": boolean,
+              "latitude": number,
+              "location_accuracy_m": number | null,
+              "location_name": string | null,
+              "location_updated_at": string | null,
+              "longitude": number,
+              "people_count": number,
+              "phone": string,
+              "photo_path": string | null,
+              "reference_code": string,
+              "situation": Database["public"]['Enums']["sos_situation"],
+              "status": Database["public"]['Enums']["sos_status"],
+            }[]
+                           },
 "acknowledge_sos":
 { Args: { "p_sos_id": string }; Returns: {
               "acknowledged_at": string | null,

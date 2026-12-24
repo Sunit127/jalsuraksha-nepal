@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { isMobileAppUserAgent, mobileAppRedirect } from "@/lib/native/mobile-app";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, isSupabaseConfigured } from "@/lib/supabase/env";
 
 /**
@@ -10,6 +11,10 @@ import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL, isSupabaseConfigured } from "@/
 const PROTECTED_PREFIXES = ["/dashboard", "/rescue", "/citizen/report", "/citizen/profile"];
 
 export async function proxy(request: NextRequest) {
+  // The Android and iOS apps have the citizen and rescue portals only.
+  const appPath = isMobileAppUserAgent(request.headers.get("user-agent")) ? mobileAppRedirect(request.nextUrl.pathname) : null;
+  if (appPath) return NextResponse.redirect(new URL(appPath, request.url));
+
   let response = NextResponse.next({ request });
   if (!isSupabaseConfigured()) return response;
 

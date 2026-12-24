@@ -36,12 +36,15 @@ export function RescueTeamsBoard({
   incidents,
   userName,
   roleLabel,
+  dashboardLinks,
 }: {
   teams: RescueTeam[];
   assignments: RescueAssignment[];
   incidents: StaffSos[];
   userName: string | null;
   roleLabel: string;
+  /** The operations dashboard is website-only, so the apps hide links to it. */
+  dashboardLinks: boolean;
 }) {
   const router = useRouter();
   const resync = useResync();
@@ -93,9 +96,11 @@ export function RescueTeamsBoard({
               {userName ?? "Staff"} · {roleLabel}
             </p>
           </div>
-          <Link href="/dashboard" className="hidden items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-200 hover:bg-white/10 sm:flex">
-            <ArrowLeft className="size-3.5" aria-hidden /> Operations
-          </Link>
+          {dashboardLinks && (
+            <Link href="/dashboard" className="hidden items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-200 hover:bg-white/10 sm:flex">
+              <ArrowLeft className="size-3.5" aria-hidden /> Operations
+            </Link>
+          )}
           <span className={cn("flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase", live ? "bg-safe/20 text-emerald-300" : "bg-white/10 text-slate-300")}>
             <Radio className="size-3.5" aria-hidden /> {live ? "Live" : "Connecting"}
           </span>
@@ -172,7 +177,7 @@ export function RescueTeamsBoard({
                 )}
 
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
-                  {sos ? (
+                  {sos && dashboardLinks ? (
                     <Link href={`/dashboard/incidents/${sos.id}`} className="text-xs font-medium text-primary hover:underline">
                       Incident details
                     </Link>

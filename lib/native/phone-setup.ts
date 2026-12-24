@@ -2,7 +2,7 @@
 
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { FirebaseMessagingPlugin } from "@capacitor-firebase/messaging";
-import { isNativeApp } from "@/lib/native/app";
+import { isNativeApp, nativePushAvailable } from "@/lib/native/app";
 
 /** Native side: android/app/src/main/java/np/jalsuraksha/app/PhoneSetupPlugin.java */
 type PhoneSetupPlugin = {
@@ -34,7 +34,9 @@ export const isIosApp = () => isNativeApp() && Capacitor.getPlatform() === "ios"
  * null in a browser, or if the app was built without Firebase.
  */
 export async function iosNotificationsAllowed(): Promise<boolean | null> {
-  if (!isIosApp()) return null;
+  // Without Firebase the app never asks for the permission, so iOS Settings has
+  // no notification switch to send people to.
+  if (!isIosApp() || !nativePushAvailable()) return null;
   try {
     return (await FirebaseMessaging.checkPermissions()).receive === "granted";
   } catch {

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Noto_Sans_Devanagari } from "next/font/google";
 import { I18nProvider } from "@/components/i18n/i18n-provider";
 import { GlobalAlertAlarm } from "@/components/alerts/global-alert-alarm";
+import { NativeAuthReturn } from "@/components/native/native-auth-return";
 import { ServiceWorkerRegistration } from "@/components/shared/service-worker";
 import { Toaster } from "@/components/ui/sonner";
 import { getLocale } from "@/lib/i18n/server";
@@ -61,6 +62,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <GlobalAlertAlarm />
         <Toaster position="top-center" />
         <ServiceWorkerRegistration />
+        <NativeAuthReturn />
         </I18nProvider>
       </body>
     </html>
