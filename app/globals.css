@@ -143,6 +143,10 @@
   .safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);
   }
+  /* iPhone notch / status bar (viewport-fit=cover, iOS app and home-screen app). */
+  .safe-top {
+    padding-top: env(safe-area-inset-top);
+  }
 }
 
 /* Leaflet: isolate its internal z-indexes so dialogs/nav always sit above the map. */

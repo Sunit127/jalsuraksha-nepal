@@ -92,6 +92,12 @@ export const account: Messages["account"] = {
     testFailed: "परीक्षण पठाउन सकिएन। इन्टरनेट जाँचेर फेरि प्रयास गर्नुहोस्।",
     testUnavailable: "परीक्षणका लागि सूचना अनुमति चाहिन्छ। इन्टरनेट भएको बेला एप एक पटक खोलेर सूचना अनुमति दिनुहोस्, अनि फेरि प्रयास गर्नुहोस्।",
     testMissed: "बजेन? माथिका रातो कुरा मिलाउनुहोस्, अनि तल आफ्नो फोनका लागि दिइएको चरण पालना गर्नुहोस्।",
+    openSettings: "सेटिङ खोल्नुहोस्",
+    testMissedIos: "बजेन? तलका iPhone सेटिङ जाँच्नुहोस्, र साइड स्विच साइलेन्टमा नभएको सुनिश्चित गर्नुहोस्।",
+    iosTitle: "iPhone सेटिङ",
+    ios: "Settings → Notifications → JalSuraksha: Allow Notifications, Sounds, Lock Screen र Time Sensitive Notifications खोल्नुहोस्। Focus प्रयोग गर्नुहुन्छ भने त्यसमा JalSuraksha लाई अनुमति दिनुहोस्।",
+    iosSilent: "रिङ/साइलेन्ट स्विच रिङमा राख्नुहोस्: साइलेन्टमा हुँदा iPhone ले सूचनाको आवाज बन्द गर्छ।",
+    locationIos: "SOS को बेला स्थान \"Always\" अनुमति दिनुहोस्, ताकि स्क्रिन बन्द हुँदा पनि उद्धारकर्ताले तपाईंलाई देखिरहून्।",
     recheck: "फेरि जाँच्नुहोस्",
     makerTitle: "{maker} फोनका लागि थप चरण",
     maker: {

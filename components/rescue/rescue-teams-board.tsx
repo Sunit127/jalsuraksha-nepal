@@ -84,7 +84,7 @@ export function RescueTeamsBoard({
 
   return (
     <div className="min-h-dvh bg-background">
-      <header className="sticky top-0 z-30 bg-navy text-white">
+      <header className="safe-top sticky top-0 z-30 bg-navy text-white">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
           <LogoMark />
           <div className="min-w-0 flex-1">

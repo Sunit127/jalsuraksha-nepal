@@ -32,7 +32,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/auth/login
     : [];
 
   return (
-    <div className="flex min-h-dvh flex-col bg-navy">
+    <div className="safe-top flex min-h-dvh flex-col bg-navy">
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-4 py-4">
         <Link href="/" aria-label={t("common.appHome")}>
           <Logo inverted />

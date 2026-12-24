@@ -47,6 +47,27 @@ describe("fcmMessage", () => {
     });
     expect(m.message.data).toEqual({ alertId: "a1", url: "/citizen/alerts?alert=a1", urgent: "1" });
   });
+
+  it("plays the bundled siren on iPhones for urgent alerts, time-sensitive, expiring with the alert", () => {
+    const now = 1_800_000_000_000;
+    const urgent = fcmMessage("tok", { title: "DANGER", body: "Move", tag: "alert:a1", url: "/x", urgent: true, alertId: "a1" }, 600, now);
+    expect(urgent.message.apns).toEqual({
+      headers: {
+        "apns-priority": "10",
+        "apns-push-type": "alert",
+        "apns-expiration": String(1_800_000_000 + 600),
+        "apns-collapse-id": "alert:a1",
+      },
+      payload: { aps: { sound: "siren.wav", "interruption-level": "time-sensitive", "thread-id": "flood-alerts" } },
+    });
+    const info = fcmMessage("tok", { title: "INFO", body: "Note", tag: "alert:a2", url: "/x", urgent: false, alertId: "a2" }, 600, now);
+    expect(info.message.apns.payload.aps).toMatchObject({ sound: "default", "interruption-level": "active" });
+  });
+
+  it("keeps the APNs collapse id within Apple's 64-byte limit", () => {
+    const m = fcmMessage("tok", { title: "t", body: "b", tag: `alert:${"x".repeat(100)}`, url: "/x", urgent: true, alertId: "a" }, 60);
+    expect(m.message.apns.headers["apns-collapse-id"].length).toBe(64);
+  });
 });
 
 describe("fcmTokenSchema", () => {

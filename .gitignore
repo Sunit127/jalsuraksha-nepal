@@ -61,3 +61,4 @@ android/app/google-services.json
 # Android signing keys must never be committed
 *.jks
 *.keystore
+ios/App/App/GoogleService-Info.plist

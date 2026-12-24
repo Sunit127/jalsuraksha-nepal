@@ -1,6 +1,7 @@
 "use client";
 
-import { registerPlugin } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import type { FirebaseMessagingPlugin } from "@capacitor-firebase/messaging";
 import { isNativeApp } from "@/lib/native/app";
 
 /** Native side: android/app/src/main/java/np/jalsuraksha/app/PhoneSetupPlugin.java */
@@ -23,9 +24,27 @@ export type PhoneSetupStatus = {
 
 const PhoneSetup = registerPlugin<PhoneSetupPlugin>("PhoneSetup");
 
-/** null in a browser, or in an older app build without the plugin. */
+const FirebaseMessaging = registerPlugin<FirebaseMessagingPlugin>("FirebaseMessaging");
+
+export const isIosApp = () => isNativeApp() && Capacitor.getPlatform() === "ios";
+
+/**
+ * iPhone: whether notifications are allowed. Sound, Time Sensitive and the
+ * ring/silent switch can't be read by apps, so the card explains those.
+ * null in a browser, or if the app was built without Firebase.
+ */
+export async function iosNotificationsAllowed(): Promise<boolean | null> {
+  if (!isIosApp()) return null;
+  try {
+    return (await FirebaseMessaging.checkPermissions()).receive === "granted";
+  } catch {
+    return null;
+  }
+}
+
+/** Android: null in a browser, on iPhone, or in an older app build without the plugin. */
 export async function phoneSetupStatus(): Promise<PhoneSetupStatus | null> {
-  if (!isNativeApp()) return null;
+  if (!isNativeApp() || isIosApp()) return null;
   try {
     return await PhoneSetup.status();
   } catch {

@@ -43,7 +43,7 @@ export default async function LandingPage() {
 
   return (
     <div className="min-h-dvh bg-background">
-      <header className="relative isolate overflow-hidden bg-navy text-navy-foreground">
+      <header className="safe-top relative isolate overflow-hidden bg-navy text-navy-foreground">
         <Image
           src={monsoonResponseImage}
           alt=""

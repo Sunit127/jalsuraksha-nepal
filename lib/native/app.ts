@@ -4,7 +4,7 @@ import { Capacitor, CapacitorHttp, registerPlugin } from "@capacitor/core";
 import type { BackgroundGeolocationPlugin } from "@capacitor-community/background-geolocation";
 
 /**
- * Bridge to the Android app (Capacitor, see capacitor.config.ts). The app
+ * Bridge to the Android and iOS apps (Capacitor, see capacitor.config.ts). The app
  * loads this same website, so every page works in both. In a normal browser
  * `isNativeApp()` is false and nothing here runs.
  */

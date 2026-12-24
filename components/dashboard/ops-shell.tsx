@@ -132,7 +132,7 @@ export function OpsShell({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-white/10 bg-navy px-4 text-white">
+        <header className="safe-top sticky top-0 z-30 box-content flex h-14 items-center gap-3 border-b border-white/10 bg-navy px-4 text-white">
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="text-white hover:bg-white/10 hover:text-white lg:hidden" aria-label="Open navigation">

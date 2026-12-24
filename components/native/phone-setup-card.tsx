@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { isNativeApp } from "@/lib/native/app";
+import { isNativeApp, openNativeSettings } from "@/lib/native/app";
 import { requestTestAlarm } from "@/lib/native/push";
 import { BatteryCharging, BellRing, CheckCircle2, CircleAlert, Loader2, MoonStar, RefreshCcw, Siren, Smartphone } from "lucide-react";
 import { useI18n } from "@/components/i18n/i18n-provider";
 import { Button } from "@/components/ui/button";
 import {
+  iosNotificationsAllowed,
+  isIosApp,
   makerGroup,
   openNotificationSettings,
   phoneSetupStatus,
@@ -18,34 +20,40 @@ import { cn } from "@/lib/utils";
 const MAKER_NAME = { xiaomi: "Xiaomi / Redmi / POCO", oppo: "OPPO / realme / OnePlus", vivo: "vivo", huawei: "Huawei / Honor", samsung: "Samsung" };
 
 /**
- * Android app only: a checklist that makes sure flood alarms ring with the app
- * closed (notifications on, the "Flood alarms" channel loud, no battery
- * optimisation), plus the extra step some phone makers need. Renders nothing
- * in a browser. With `onlyWhenNeeded` it hides once everything is fixed.
+ * Android and iOS apps: a checklist that makes sure flood alarms ring with the
+ * app closed. Android: notifications on, the "Flood alarms" channel loud, no
+ * battery optimisation, plus the extra step some phone makers need. iPhone:
+ * notifications on, plus the settings iOS doesn't let apps read (sounds, Time
+ * Sensitive, the silent switch). Renders nothing in a browser. With
+ * `onlyWhenNeeded` it hides once everything is fixed.
  */
 export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhenNeeded?: boolean; className?: string }) {
   const { t } = useI18n();
   const [status, setStatus] = useState<PhoneSetupStatus | null>(null);
   const [native, setNative] = useState(false);
+  const [ios, setIos] = useState(false);
+  const [iosAllowed, setIosAllowed] = useState<boolean | null>(null);
   const [test, setTest] = useState<"idle" | "sending" | "ok" | "unavailable" | "failed">("idle");
 
   const refresh = useCallback(() => {
     void phoneSetupStatus().then(setStatus);
+    void iosNotificationsAllowed().then(setIosAllowed);
   }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only check
     setNative(isNativeApp());
+    setIos(isIosApp());
     refresh();
-    // Coming back from Android settings: check again.
+    // Coming back from the phone's settings: check again.
     const onVisible = () => document.visibilityState === "visible" && refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
-  // Older app builds have no PhoneSetup plugin: still offer the test and the tips.
-  if (!native || (onlyWhenNeeded && !status)) return null;
-  const allGood = status ? status.notifications && status.alarmChannel && status.battery : false;
+  // Older Android builds have no PhoneSetup plugin: still offer the test and the tips.
+  if (!native || (onlyWhenNeeded && (ios ? iosAllowed === null : !status))) return null;
+  const allGood = ios ? iosAllowed === true : status ? status.notifications && status.alarmChannel && status.battery : false;
   if (onlyWhenNeeded && allGood) return null;
   const maker = makerGroup(status?.manufacturer ?? "");
 
@@ -54,7 +62,11 @@ export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhen
     setTest(await requestTestAlarm());
   };
 
-  const items = !status ? [] : [
+  const items = ios
+    ? iosAllowed === null
+      ? []
+      : [{ ok: iosAllowed, icon: BellRing, label: t("account.setup.notifications"), fix: t("account.setup.openSettings"), action: openNativeSettings }]
+    : !status ? [] : [
     { ok: status.notifications, icon: BellRing, label: t("account.setup.notifications"), fix: t("account.setup.notificationsFix"), action: () => openNotificationSettings(false) },
     { ok: status.alarmChannel, icon: BellRing, label: t("account.setup.channel"), fix: t("account.setup.channelFix"), action: () => openNotificationSettings(true) },
     { ok: status.battery, icon: BatteryCharging, label: t("account.setup.battery"), fix: t("account.setup.batteryFix"), action: requestIgnoreBattery },
@@ -105,9 +117,15 @@ export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhen
             {test === "ok" ? t("account.setup.testSent") : test === "unavailable" ? t("account.setup.testUnavailable") : t("account.setup.testFailed")}
           </p>
         )}
-        {test === "ok" && <p className="text-xs text-muted-foreground">{t("account.setup.testMissed")}</p>}
+        {test === "ok" && <p className="text-xs text-muted-foreground">{t(ios ? "account.setup.testMissedIos" : "account.setup.testMissed")}</p>}
       </div>
-      {(maker !== "other" || !allGood) && (
+      {ios ? (
+        <div className="rounded-xl bg-card px-3 py-2 text-sm">
+          <p className="font-semibold">{t("account.setup.iosTitle")}</p>
+          <p className="text-muted-foreground">{t("account.setup.ios")}</p>
+          <p className="mt-1 font-medium text-high-ink">{t("account.setup.iosSilent")}</p>
+        </div>
+      ) : (maker !== "other" || !allGood) && (
         <div className="rounded-xl bg-card px-3 py-2 text-sm">
           {maker !== "other" && (
             <p className="font-semibold">{t("account.setup.makerTitle", { maker: MAKER_NAME[maker] })}</p>
@@ -115,7 +133,7 @@ export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhen
           <p className="text-muted-foreground">{t(`account.setup.maker.${maker}`)}</p>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">{t("account.setup.location")}</p>
+      <p className="text-xs text-muted-foreground">{t(ios ? "account.setup.locationIos" : "account.setup.location")}</p>
       <Button variant="outline" size="sm" className="justify-self-start" onClick={refresh}>
         <RefreshCcw /> {t("account.setup.recheck")}
       </Button>
