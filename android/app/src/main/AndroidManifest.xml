@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application
         android:allowBackup="true"
@@ -31,6 +32,22 @@
             </intent-filter>
 
         </activity>
+
+        <!-- Flood alerts from FCM: this service rings the siren until it is stopped.
+             It replaces the push plugin's own service (and extends it). -->
+        <service
+            android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
+            tools:node="remove" />
+        <service
+            android:name=".FloodAlarmService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".FloodAlarm"
+            android:exported="false" />
 
         <!-- Flood alerts from FCM ring on the siren channel the app creates at start. -->
         <meta-data

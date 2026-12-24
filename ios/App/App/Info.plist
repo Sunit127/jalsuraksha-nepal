@@ -36,11 +36,12 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>While your SOS is open, JalSuraksha keeps sending your location to rescuers, even with the screen locked. यो SOS खुला हुँदा उद्धारकर्तालाई तपाईंको स्थान पठाइन्छ।</string>
+	<string>While your SOS is open, JalSuraksha keeps sending your location to rescuers, even with the screen locked. If you turn on the closed-app flood alarm, location also keeps the alarm running; it is not sent anywhere for that. यो SOS खुला हुँदा उद्धारकर्तालाई तपाईंको स्थान पठाइन्छ।</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>JalSuraksha uses your location to show your flood risk, the nearest shelters and, when you send an SOS, to guide rescuers to you. बाढी जोखिम, नजिकको आश्रयस्थल र SOS का लागि स्थान प्रयोग गरिन्छ।</string>
+	<string>JalSuraksha uses your location to show your flood risk, the nearest shelters to guide rescuers to you when you send an SOS, and to keep the closed-app flood alarm running if you turn it on. बाढी जोखिम, नजिकको आश्रयस्थल र SOS का लागि स्थान प्रयोग गरिन्छ।</string>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>audio</string>
 		<string>location</string>
 		<string>remote-notification</string>
 	</array>

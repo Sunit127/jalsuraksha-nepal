@@ -7,6 +7,14 @@ import { BatteryCharging, BellRing, CheckCircle2, CircleAlert, Loader2, MoonStar
 import { useI18n } from "@/components/i18n/i18n-provider";
 import { Button } from "@/components/ui/button";
 import {
+  disableFloodWatch,
+  enableFloodWatch,
+  floodWatchReady,
+  floodWatchStatus,
+  testFloodWatch,
+  type FloodWatchStatus,
+} from "@/lib/native/flood-watch";
+import {
   iosNotificationsAllowed,
   isIosApp,
   makerGroup,
@@ -24,7 +32,8 @@ const MAKER_NAME = { xiaomi: "Xiaomi / Redmi / POCO", oppo: "OPPO / realme / One
  * app closed. Android: notifications on, the "Flood alarms" channel loud, no
  * battery optimisation, plus the extra step some phone makers need. iPhone:
  * notifications on, plus the settings iOS doesn't let apps read (sounds, Time
- * Sensitive, the silent switch). Renders nothing in a browser. With
+ * Sensitive, the silent switch); without Apple push, the background flood watch
+ * is turned on here. Renders nothing in a browser. With
  * `onlyWhenNeeded` it hides once everything is fixed.
  */
 export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhenNeeded?: boolean; className?: string }) {
@@ -33,11 +42,13 @@ export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhen
   const [native, setNative] = useState(false);
   const [ios, setIos] = useState(false);
   const [iosAllowed, setIosAllowed] = useState<boolean | null>(null);
+  const [watch, setWatch] = useState<FloodWatchStatus | null>(null);
   const [test, setTest] = useState<"idle" | "sending" | "ok" | "unavailable" | "failed">("idle");
 
   const refresh = useCallback(() => {
     void phoneSetupStatus().then(setStatus);
     void iosNotificationsAllowed().then(setIosAllowed);
+    void floodWatchStatus().then(setWatch);
   }, []);
 
   useEffect(() => {
@@ -52,17 +63,31 @@ export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhen
   }, [refresh]);
 
   // Older Android builds have no PhoneSetup plugin: still offer the test and the tips.
-  if (!native || (onlyWhenNeeded && (ios ? iosAllowed === null : !status))) return null;
-  const allGood = ios ? iosAllowed === true : status ? status.notifications && status.alarmChannel && status.battery : false;
+  if (!native || (onlyWhenNeeded && (ios ? iosAllowed === null && !watch : !status))) return null;
+  const allGood = watch ? floodWatchReady(watch) : ios ? iosAllowed === true : status ? status.notifications && status.alarmChannel && status.battery : false;
   if (onlyWhenNeeded && allGood) return null;
   const maker = makerGroup(status?.manufacturer ?? "");
 
   const runTest = async () => {
     setTest("sending");
-    setTest(await requestTestAlarm());
+    setTest(watch ? await testFloodWatch() : await requestTestAlarm());
   };
 
-  const items = ios
+  const items = watch
+    ? [
+        {
+          ok: watch.enabled && watch.running,
+          icon: Siren,
+          label: t("account.setup.watch"),
+          // iOS asks for each permission once; after a refusal only Settings can change it.
+          fix: watch.location === "denied" ? t("account.setup.openSettings") : t("account.setup.watchFix"),
+          action: watch.location === "denied" ? openNativeSettings : () => enableFloodWatch().then((s) => s && setWatch(s)),
+        },
+        ...(watch.enabled
+          ? [{ ok: watch.notifications, icon: BellRing, label: t("account.setup.notifications"), fix: t("account.setup.openSettings"), action: openNativeSettings }]
+          : []),
+      ]
+    : ios
     ? iosAllowed === null
       ? []
       : [{ ok: iosAllowed, icon: BellRing, label: t("account.setup.notifications"), fix: t("account.setup.openSettings"), action: openNativeSettings }]
@@ -108,18 +133,37 @@ export function PhoneSetupCard({ onlyWhenNeeded = false, className }: { onlyWhen
         ))}
       </ul>}
       <div className="grid gap-2 rounded-xl bg-card px-3 py-3 text-sm">
-        <p className="text-muted-foreground">{t("account.setup.testHint")}</p>
+        <p className="text-muted-foreground">{t(watch ? "account.setup.watchTestHint" : "account.setup.testHint")}</p>
         <Button onClick={() => void runTest()} disabled={test === "sending"} className="justify-self-start">
           {test === "sending" ? <Loader2 className="animate-spin" /> : <Siren />} {t("account.setup.test")}
         </Button>
         {test !== "idle" && test !== "sending" && (
           <p role="status" className={cn("font-medium", test === "ok" ? "text-safe-ink" : "text-danger-ink")}>
-            {test === "ok" ? t("account.setup.testSent") : test === "unavailable" ? t("account.setup.testUnavailable") : t("account.setup.testFailed")}
+            {test === "ok" ? t(watch ? "account.setup.watchTestSent" : "account.setup.testSent") : test === "unavailable" ? t(watch ? "account.setup.watchTestOff" : "account.setup.testUnavailable") : t("account.setup.testFailed")}
           </p>
         )}
-        {test === "ok" && <p className="text-xs text-muted-foreground">{t(ios ? "account.setup.testMissedIos" : "account.setup.testMissed")}</p>}
+        {test === "ok" && <p className="text-xs text-muted-foreground">{t(watch ? "account.setup.watchMissed" : ios ? "account.setup.testMissedIos" : "account.setup.testMissed")}</p>}
       </div>
-      {ios ? (
+      {watch ? (
+        <div className="grid gap-1 rounded-xl bg-card px-3 py-2 text-sm">
+          <p className="font-semibold">{t("account.setup.iosTitle")}</p>
+          <p className="font-medium text-high-ink">{t("account.setup.watchKeepOpen")}</p>
+          <p className="text-muted-foreground">{t("account.setup.watchHow")}</p>
+          {watch.enabled && watch.location !== "always" && (
+            <p className="text-muted-foreground">{t("account.setup.watchAlways")}</p>
+          )}
+          {watch.enabled && !onlyWhenNeeded && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-1 justify-self-start"
+              onClick={() => void disableFloodWatch().then((s) => s && setWatch(s))}
+            >
+              {t("account.setup.watchOff")}
+            </Button>
+          )}
+        </div>
+      ) : ios ? (
         <div className="rounded-xl bg-card px-3 py-2 text-sm">
           <p className="font-semibold">{t("account.setup.iosTitle")}</p>
           <p className="text-muted-foreground">{t("account.setup.ios")}</p>

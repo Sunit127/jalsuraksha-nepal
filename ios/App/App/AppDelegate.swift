@@ -9,7 +9,13 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // when the ring/silent switch is on silent. Setting the category does
         // not interrupt other audio; that only happens when the siren plays.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+        // Also runs when iOS relaunches the app in the background.
+        FloodWatch.shared.resume()
         return true
+    }
+
+    func applicationWillTerminate(_ application: UIApplication) {
+        FloodWatch.shared.appWillTerminate()
     }
 
     func application(

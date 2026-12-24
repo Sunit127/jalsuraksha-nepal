@@ -32,7 +32,7 @@ public class PhoneSetupPlugin extends Plugin {
         boolean channel = true;
         boolean dnd = false;
         if (manager != null) {
-            NotificationChannel c = manager.getNotificationChannel(MainActivity.FLOOD_ALARM_CHANNEL);
+            NotificationChannel c = manager.getNotificationChannel(FloodAlarm.CHANNEL);
             channel = c == null || c.getImportance() >= NotificationManager.IMPORTANCE_HIGH;
             dnd = c != null && c.canBypassDnd();
         }
@@ -54,7 +54,7 @@ public class PhoneSetupPlugin extends Plugin {
     public void openNotificationSettings(PluginCall call) {
         boolean channel = Boolean.TRUE.equals(call.getBoolean("channel", false));
         Intent intent = channel
-            ? new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, MainActivity.FLOOD_ALARM_CHANNEL)
+            ? new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, FloodAlarm.CHANNEL)
             : new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
         intent.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
         launch(intent, call);

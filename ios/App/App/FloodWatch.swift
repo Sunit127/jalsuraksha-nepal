@@ -1,0 +1,335 @@
+import AVFoundation
+import Capacitor
+import CoreLocation
+import UIKit
+import UserNotifications
+
+/// Rings the flood siren with the app in the background or the phone locked,
+/// without Apple push (which free Apple accounts cannot use).
+///
+/// While the watch is on, background location keeps the app running and it asks
+/// the website for active alerts every few seconds. A new urgent alert posts a
+/// notification with the siren and also loops the siren as media playback, which
+/// is audible with the ring/silent switch on silent. The position itself is
+/// never read, stored or sent.
+///
+/// iOS stops every app the person swipes away in the app switcher. The watch
+/// cannot survive that, so it says so with a notification.
+final class FloodWatch: NSObject, CLLocationManagerDelegate {
+    static let shared = FloodWatch()
+
+    private static let enabledKey = "floodwatch.enabled"
+    private static let seenKey = "floodwatch.seen"
+    private static let pollSeconds = 20
+    /// Without a successful check for this long, the person is told.
+    private static let stalledSeconds: TimeInterval = 30 * 60
+    private static let maxSirenSeconds: TimeInterval = 180
+    private static let stalledId = "floodwatch.stalled"
+
+    private struct Feed: Decodable { let alerts: [Item] }
+    private struct Item: Decodable {
+        let id: String
+        let title: String
+        let body: String
+        let urgent: Bool
+        /// 0 info … 3 danger; a higher rank for a known alert rings again.
+        let rank: Int
+    }
+
+    private let location = CLLocationManager()
+    private let defaults = UserDefaults.standard
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 15
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
+    private var timer: DispatchSourceTimer?
+    private var checking = false
+    private var lastCheck: Date?
+    private var stalledScheduledAt: Date?
+    private var player: AVAudioPlayer?
+    private var sirenStop: DispatchWorkItem?
+    private var onPermission: (() -> Void)?
+
+    var isEnabled: Bool { defaults.bool(forKey: Self.enabledKey) }
+    var isRunning: Bool { timer != nil }
+    var lastCheckAt: Date? { lastCheck }
+    var locationStatus: CLAuthorizationStatus { location.authorizationStatus }
+
+    private var locationAllowed: Bool {
+        locationStatus == .authorizedAlways || locationStatus == .authorizedWhenInUse
+    }
+
+    private override init() {
+        super.init()
+        location.delegate = self
+        // iOS 16.4+ suspends background location apps that ask for less than this.
+        location.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        location.distanceFilter = kCLDistanceFilterNone
+        location.pausesLocationUpdatesAutomatically = false
+        location.showsBackgroundLocationIndicator = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appOpened), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    // MARK: On / off (main thread)
+
+    /// Asks for the permissions it needs, then starts. Calls back when settled.
+    func enable(completion: @escaping () -> Void) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
+            DispatchQueue.main.async {
+                self.defaults.set(true, forKey: Self.enabledKey)
+                if self.locationStatus == .notDetermined {
+                    self.onPermission = {
+                        self.resume()
+                        completion()
+                    }
+                    self.location.requestWhenInUseAuthorization()
+                } else {
+                    self.resume()
+                    completion()
+                }
+            }
+        }
+    }
+
+    func disable() {
+        defaults.set(false, forKey: Self.enabledKey)
+        defaults.removeObject(forKey: Self.seenKey)
+        stopRunning()
+        stopSiren()
+    }
+
+    /// Starts again if the person had it on: at launch, on opening the app, and
+    /// when iOS relaunches the app in the background after the phone moved.
+    func resume() {
+        guard isEnabled, locationAllowed else {
+            stopRunning()
+            return
+        }
+        // "Always" lets iOS bring the app back after it was stopped.
+        if locationStatus == .authorizedWhenInUse { location.requestAlwaysAuthorization() }
+        location.allowsBackgroundLocationUpdates = true
+        location.startUpdatingLocation()
+        if locationStatus == .authorizedAlways { location.startMonitoringSignificantLocationChanges() }
+        guard timer == nil else { return }
+        let source = DispatchSource.makeTimerSource(queue: .main)
+        source.schedule(deadline: .now(), repeating: .seconds(Self.pollSeconds), leeway: .seconds(2))
+        source.setEventHandler { [weak self] in self?.check() }
+        source.resume()
+        timer = source
+    }
+
+    private func stopRunning() {
+        timer?.cancel()
+        timer = nil
+        location.stopUpdatingLocation()
+        location.stopMonitoringSignificantLocationChanges()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.stalledId])
+        stalledScheduledAt = nil
+    }
+
+    /// The person swiped the app away: iOS allows no more background work.
+    func appWillTerminate() {
+        guard isEnabled, isRunning else { return }
+        notify(
+            id: Self.stalledId,
+            title: "Flood alarm is OFF · बाढी अलार्म बन्द छ",
+            body: "JalSuraksha was closed completely. Open it again and leave it in the background. एप फेरि खोल्नुहोस्।",
+            sound: .default,
+            after: 1)
+    }
+
+    // MARK: Checking for alerts
+
+    private static let feedURL: URL? = {
+        // The site this build loads (capacitor.config.json).
+        guard let file = Bundle.main.url(forResource: "capacitor.config", withExtension: "json"),
+              let data = try? Data(contentsOf: file),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let site = (json["server"] as? [String: Any])?["url"] as? String
+        else { return nil }
+        return URL(string: "/api/public/alerts", relativeTo: URL(string: site))
+    }()
+
+    private func check() {
+        guard !checking, let url = Self.feedURL else { return }
+        checking = true
+        session.dataTask(with: url) { data, response, _ in
+            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+            let feed = ok ? data.flatMap { try? JSONDecoder().decode(Feed.self, from: $0) } : nil
+            DispatchQueue.main.async {
+                self.checking = false
+                guard let feed, self.isEnabled else { return }
+                self.lastCheck = Date()
+                self.postponeStalledNotice()
+                self.handle(feed.alerts)
+            }
+        }.resume()
+    }
+
+    private func handle(_ alerts: [Item]) {
+        let seen = defaults.dictionary(forKey: Self.seenKey) as? [String: Int]
+        defaults.set(Dictionary(alerts.map { ($0.id, $0.rank) }, uniquingKeysWith: max), forKey: Self.seenKey)
+        // First check after turning it on: what is already active is not news.
+        guard let seen else { return }
+        // With the app open, the page shows the alert and rings its own siren.
+        guard UIApplication.shared.applicationState != .active else { return }
+        let new = alerts.filter { $0.rank > (seen[$0.id] ?? -1) }
+        for alert in new {
+            notify(
+                id: "alert:\(alert.id)", title: alert.title, body: alert.body,
+                sound: alert.urgent ? UNNotificationSound(named: UNNotificationSoundName("siren.wav")) : .default)
+        }
+        if new.contains(where: { $0.urgent }) { startSiren(for: Self.maxSirenSeconds) }
+    }
+
+    /// Replaced on every successful check, so it only shows if checking stops.
+    private func postponeStalledNotice() {
+        if let at = stalledScheduledAt, Date().timeIntervalSince(at) < 60 { return }
+        stalledScheduledAt = Date()
+        notify(
+            id: Self.stalledId,
+            title: "Flood alarm is not checking · बाढी अलार्म रोकिएको छ",
+            body: "No contact with flood alerts for 30 minutes. Check your internet and open JalSuraksha. इन्टरनेट जाँचेर एप खोल्नुहोस्।",
+            sound: .default,
+            after: Self.stalledSeconds)
+    }
+
+    private func notify(id: String, title: String, body: String, sound: UNNotificationSound, after: TimeInterval? = nil) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = sound
+        content.threadIdentifier = "flood-alerts"
+        let trigger = after.map { UNTimeIntervalNotificationTrigger(timeInterval: $0, repeats: false) }
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+    }
+
+    // MARK: Siren
+
+    /// Rings this phone exactly like a real alert, from the background.
+    func test(after seconds: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            guard self.isRunning else { return }
+            self.notify(
+                id: "alarm-test",
+                title: "TEST FLOOD ALARM · परीक्षण — no danger",
+                body: "This is only a test of the JalSuraksha alarm. यो परीक्षण मात्र हो।",
+                sound: UNNotificationSound(named: UNNotificationSoundName("siren.wav")))
+            self.startSiren(for: UIApplication.shared.applicationState == .active ? 5 : 30)
+        }
+    }
+
+    private func startSiren(for seconds: TimeInterval) {
+        guard let url = Bundle.main.url(forResource: "siren", withExtension: "wav") else { return }
+        let audio = AVAudioSession.sharedInstance()
+        do {
+            // In the background iOS only lets an app start sound that mixes with others.
+            try audio.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try audio.setActive(true)
+            let siren = try player ?? AVAudioPlayer(contentsOf: url)
+            siren.numberOfLoops = -1
+            siren.volume = 1
+            siren.play()
+            player = siren
+        } catch {
+            // The notification still plays the siren once.
+            CAPLog.print("[FloodWatch] siren playback failed", error)
+        }
+        sirenStop?.cancel()
+        let stop = DispatchWorkItem { [weak self] in self?.stopSiren() }
+        sirenStop = stop
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: stop)
+    }
+
+    private func stopSiren() {
+        sirenStop?.cancel()
+        sirenStop = nil
+        guard let siren = player else { return }
+        siren.stop()
+        player = nil
+        // Back to what AppDelegate sets for the page's own siren.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+    }
+
+    // MARK: Events
+
+    /// Opening the app silences the siren; the page's full-screen alarm takes over.
+    @objc private func appOpened() {
+        stopSiren()
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.stalledId])
+        resume()
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard manager.authorizationStatus != .notDetermined else { return }
+        if let done = onPermission {
+            onPermission = nil
+            done()
+        } else if isEnabled {
+            resume()
+        }
+    }
+
+    // Required by startUpdatingLocation. Only the background time is used.
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {}
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+}
+
+/// Used by the "Phone setup" card (lib/native/flood-watch.ts).
+@objc(FloodWatchPlugin)
+class FloodWatchPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "FloodWatchPlugin"
+    let jsName = "FloodWatch"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "enable", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "disable", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "test", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func status(_ call: CAPPluginCall) { DispatchQueue.main.async { self.resolveStatus(call) } }
+
+    @objc func enable(_ call: CAPPluginCall) {
+        DispatchQueue.main.async { FloodWatch.shared.enable { self.resolveStatus(call) } }
+    }
+
+    @objc func disable(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            FloodWatch.shared.disable()
+            self.resolveStatus(call)
+        }
+    }
+
+    @objc func test(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard FloodWatch.shared.isRunning else { return call.reject("Flood watch is off") }
+            FloodWatch.shared.test(after: 15)
+            call.resolve()
+        }
+    }
+
+    private func resolveStatus(_ call: CAPPluginCall) {
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
+            DispatchQueue.main.async {
+                let watch = FloodWatch.shared
+                let location: String
+                switch watch.locationStatus {
+                case .authorizedAlways: location = "always"
+                case .authorizedWhenInUse: location = "whenInUse"
+                case .notDetermined: location = "prompt"
+                default: location = "denied"
+                }
+                call.resolve([
+                    "enabled": watch.isEnabled,
+                    "running": watch.isRunning,
+                    "notifications": settings.authorizationStatus == .authorized,
+                    "location": location,
+                    "lastCheck": watch.lastCheckAt.map { $0.timeIntervalSince1970 * 1000 } ?? 0
+                ])
+            }
+        }
+    }
+}
