@@ -116,6 +116,12 @@ export async function disablePushAlerts(): Promise<PushState> {
   return "off";
 }
 
+/** Saves this browser's subscription again, so it belongs to the current session (which may start with an SOS). */
+export async function linkPushSubscription(): Promise<boolean> {
+  const sub = await (await registration())?.pushManager.getSubscription();
+  return sub ? save(sub) : false;
+}
+
 let refreshing: Promise<void> | null = null;
 
 /**

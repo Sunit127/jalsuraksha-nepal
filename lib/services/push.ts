@@ -14,6 +14,8 @@ export type AlertPushPayload = {
   urgent: boolean;
   /** Lets open pages fetch the alert straight away and ring their siren. */
   alertId: string;
+  /** "sos": news about someone's own SOS, with a normal sound instead of the siren. */
+  kind?: "sos";
 };
 
 const SEVERITY_RANK: Record<Alert["severity"], number> = { info: 0, watch: 1, high: 2, danger: 3 };
@@ -71,68 +73,85 @@ export function pushTtlSeconds(alert: Pick<Alert, "expires_at">, now = Date.now(
   return Math.max(60, Math.min(MAX_TTL_S, Math.round((new Date(alert.expires_at).getTime() - now) / 1000)));
 }
 
+type PushResult = { sent: number; removed: number; failed: number };
+type Subscription = { id: string; endpoint: string; p256dh: string; auth: string };
+
 /**
- * Sends an alert to every subscribed device: Web Push for browsers, FCM for
- * the Android app (its siren notification channel). Subscriptions the push
- * service reports as gone are deleted. Never throws.
+ * Web Push for browsers, FCM for the apps. Subscriptions the push service
+ * reports as gone are deleted.
  */
-export async function sendAlertPush(alert: PushableAlert): Promise<{ sent: number; removed: number; failed: number }> {
-  const result = { sent: 0, removed: 0, failed: 0 };
+async function deliver(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  subs: Subscription[],
+  content: AlertPushPayload,
+  ttl: number,
+): Promise<PushResult> {
   const web = pushConfigured();
   const fcm = fcmConfigured();
-  if (!web && !fcm) return result;
+  if (web) {
+    webpush.setVapidDetails(
+      process.env.VAPID_SUBJECT || "https://jalsuraksha-nepal.vercel.app",
+      process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
+      process.env.VAPID_PRIVATE_KEY!,
+    );
+  }
+  const payload = JSON.stringify(content);
+  const options = { TTL: ttl, urgency: "high" as const, timeout: 10_000 };
+  const gone: string[] = [];
+  const delivered: string[] = [];
+  let failed = 0;
+
+  const list = subs.filter((s) => (s.endpoint.startsWith(FCM_PREFIX) ? fcm : web));
+  for (let i = 0; i < list.length; i += BATCH) {
+    await Promise.all(
+      list.slice(i, i + BATCH).map(async (s) => {
+        try {
+          if (s.endpoint.startsWith(FCM_PREFIX)) {
+            const r = await sendFcm(s.endpoint.slice(FCM_PREFIX.length), content, ttl);
+            if (r === "sent") delivered.push(s.id);
+            else if (r === "gone") gone.push(s.id);
+            else failed += 1;
+            return;
+          }
+          await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, options);
+          delivered.push(s.id);
+        } catch (error) {
+          if (error instanceof WebPushError && (error.statusCode === 404 || error.statusCode === 410)) gone.push(s.id);
+          else {
+            failed += 1;
+            console.error("[push] send failed", error instanceof WebPushError ? error.statusCode : error);
+          }
+        }
+      }),
+    );
+  }
+  if (gone.length) await admin.from("push_subscriptions").delete().in("id", gone);
+  if (delivered.length) {
+    await admin.from("push_subscriptions").update({ last_sent_at: new Date().toISOString() }).in("id", delivered);
+  }
+  return { sent: delivered.length, removed: gone.length, failed };
+}
+
+/** Sends an alert to every subscribed device. Never throws. */
+export async function sendAlertPush(alert: PushableAlert): Promise<PushResult> {
+  const none = { sent: 0, removed: 0, failed: 0 };
+  if (!pushConfigured() && !fcmConfigured()) return none;
   try {
     const admin = createSupabaseAdminClient();
     const { data: mode } = await admin.from("app_settings").select("value").eq("key", "data_mode").maybeSingle();
-    if (!shouldPushAlert(alert, mode?.value === "simulation" ? "simulation" : "live")) return result;
-
-    if (web) {
-      webpush.setVapidDetails(
-        process.env.VAPID_SUBJECT || "https://jalsuraksha-nepal.vercel.app",
-        process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!,
-        process.env.VAPID_PRIVATE_KEY!,
-      );
-    }
+    if (!shouldPushAlert(alert, mode?.value === "simulation" ? "simulation" : "live")) return none;
     const { data: subs } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth");
-    const content = alertPushPayload(alert);
-    const payload = JSON.stringify(content);
-    const ttl = pushTtlSeconds(alert);
-    const options = { TTL: ttl, urgency: "high" as const, timeout: 10_000 };
-    const gone: string[] = [];
-    const delivered: string[] = [];
-
-    const list = (subs ?? []).filter((s) => (s.endpoint.startsWith(FCM_PREFIX) ? fcm : web));
-    for (let i = 0; i < list.length; i += BATCH) {
-      await Promise.all(
-        list.slice(i, i + BATCH).map(async (s) => {
-          try {
-            if (s.endpoint.startsWith(FCM_PREFIX)) {
-              const r = await sendFcm(s.endpoint.slice(FCM_PREFIX.length), content, ttl);
-              if (r === "sent") delivered.push(s.id);
-              else if (r === "gone") gone.push(s.id);
-              else result.failed += 1;
-              return;
-            }
-            await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, options);
-            delivered.push(s.id);
-          } catch (error) {
-            if (error instanceof WebPushError && (error.statusCode === 404 || error.statusCode === 410)) gone.push(s.id);
-            else {
-              result.failed += 1;
-              console.error("[push] send failed", error instanceof WebPushError ? error.statusCode : error);
-            }
-          }
-        }),
-      );
-    }
-    if (gone.length) await admin.from("push_subscriptions").delete().in("id", gone);
-    if (delivered.length) {
-      await admin.from("push_subscriptions").update({ last_sent_at: new Date().toISOString() }).in("id", delivered);
-    }
-    result.sent = delivered.length;
-    result.removed = gone.length;
+    return await deliver(admin, subs ?? [], alertPushPayload(alert), pushTtlSeconds(alert));
   } catch (error) {
     console.error("[push] alert push failed", error);
+    return none;
   }
-  return result;
+}
+
+/** Sends to one person's own devices only. */
+export async function pushToUser(userId: string, content: AlertPushPayload, ttl: number): Promise<PushResult> {
+  const admin = createSupabaseAdminClient();
+  const { data: subs, error } = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("user_id", userId);
+  if (error) throw new Error(error.message);
+  return deliver(admin, subs ?? [], content, ttl);
 }

@@ -45,7 +45,8 @@ public class FloodAlarmService extends MessagingService {
         // (no alertId) has nothing to show there, so it always rings here.
         Map<String, String> data = message.getData();
         String alertId = data.get("alertId");
-        if (MainActivity.isOnScreen() && alertId != null && !alertId.isEmpty()) {
+        boolean pageShowsIt = "sos".equals(data.get("kind")) || (alertId != null && !alertId.isEmpty());
+        if (MainActivity.isOnScreen() && pageShowsIt) {
             super.onMessageReceived(message);
             return;
         }

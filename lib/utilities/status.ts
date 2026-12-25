@@ -111,6 +111,21 @@ export const CITIZEN_TIMELINE: { key: string; label: string; reachedBy: readonly
   { key: "completed", label: "Completed", reachedBy: ["resolved"] },
 ];
 
+/**
+ * When each step was first reached. If a team cancels, the SOS goes back to
+ * "acknowledged": what that team had done no longer counts for the next one.
+ */
+export function timelineTimes(history: { to_status: SosStatus; created_at: string }[]): Record<string, string> {
+  const restart = history.findLastIndex((h) => h.to_status === "acknowledged");
+  const times: Record<string, string> = {};
+  for (const step of CITIZEN_TIMELINE) {
+    const from = step.reachedBy.includes("acknowledged") ? 0 : restart + 1;
+    const hit = history.slice(from).find((h) => step.reachedBy.includes(h.to_status));
+    if (hit) times[step.key] = hit.created_at;
+  }
+  return times;
+}
+
 export function timelineProgress(status: SosStatus): number {
   return CITIZEN_TIMELINE.filter((s) => s.reachedBy.includes(status)).length;
 }

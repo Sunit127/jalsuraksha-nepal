@@ -124,6 +124,7 @@ Next.js on Vercel                                                 │
        ├─ POST /api/sos         guest-capable, Zod, rate-limited,  │
        │                        uses service key server-side only  │
        ├─ GET  /api/sos/track   token-based status fallback        │
+       ├─ POST /api/sos/updates latest news for the sender (token) │
        ├─ GET  /api/health      public ok flag; staff readiness    │
        ├─ POST /api/sos/cancel  guest "I am safe now" (token)      │
        ├─ POST /api/sos/location live caller position (token)     │
@@ -356,6 +357,16 @@ citizens may cancel from any open state. Authoritative table:
    token); positions older than 30 min are not shown as live. Staff maps place
    teams at their live position. Staff see all teams at `/rescue` and
    can open any team's console (teams without app accounts report by radio).
+   **Notices to the sender:** each change (control centre has it, team assigned,
+   accepted, on the way, within 500 m, arrived, in progress, cannot come,
+   completed) is announced once. `lib/utilities/sos-updates.ts` is the single
+   rule for all channels: toasts on every citizen page (`/api/sos/updates`,
+   every 10 s), push to the devices of the session that sent the SOS (accounts
+   and guests; Android channel `sos-updates`, normal sound), and the iPhone app
+   without Apple push asks in the background until the SOS closes. If a team
+   cancels, the timeline goes back and the page says so. The apps keep sending
+   the crew's position with the phone locked or in Maps
+   (`/api/rescue/location`, access token); a browser stops when hidden.
 9. **Community hazard reporting** — type/severity/GPS/photo; confirmations;
    duplicates within 150 m of the same type are grouped (`duplicate_of`); a
    duplicate from another user counts as a confirmation, and nobody can

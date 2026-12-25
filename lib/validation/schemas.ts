@@ -144,6 +144,15 @@ export const fcmTokenSchema = z.object({
   fcmToken: z.string().regex(/^[\w:.-]+$/, "Invalid token").min(20).max(900),
 });
 
+/** Live position of a rescue team on a mission. GPS leaves out what it does not know. */
+export const teamLocationSchema = z.object({
+  latitude: latitudeSchema,
+  longitude: longitudeSchema,
+  accuracyM: z.number().finite().min(0).nullish(),
+  headingDeg: z.number().finite().nullish(),
+  speedMps: z.number().finite().nullish(),
+});
+
 /** Live position update from the caller's phone while the SOS is open. */
 export const sosLocationUpdateSchema = sosTrackQuerySchema.extend({
   latitude: latitudeSchema,

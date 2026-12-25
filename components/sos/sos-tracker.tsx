@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   CheckCircle2,
   Circle,
+  Clock3,
   Info,
   LifeBuoy,
   Loader2,
@@ -18,6 +19,7 @@ import { PriorityBadge, SosStatusBadge } from "@/components/shared/status-badges
 import { RescueTeamMap, type SafeHospital, type SafeShelter, type TeamLocation } from "@/components/sos/rescue-team-map";
 import { LiveLocationShare } from "@/components/sos/live-location-share";
 import { SafePlaces } from "@/components/sos/safe-places";
+import { SosNotices } from "@/components/sos/sos-notices";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,7 +40,8 @@ import { getSupabaseBrowserClient, prepareRealtime } from "@/lib/supabase/client
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { formatClock } from "@/lib/utilities/format";
 import { sharesLiveLocation, syncAccountSos, tokenForRef } from "@/lib/utilities/my-sos";
-import { CITIZEN_TIMELINE, isSosOpen } from "@/lib/utilities/status";
+import { sosStep, sosUpdateKey } from "@/lib/utilities/sos-updates";
+import { CITIZEN_TIMELINE, isSosOpen, timelineTimes } from "@/lib/utilities/status";
 import { cn } from "@/lib/utils";
 import type { AssignmentStatus, PriorityLevel, SosSituation, SosStatus } from "@/types/domain";
 
@@ -61,6 +64,7 @@ type TrackResponse = {
     latitude: number;
     longitude: number;
     created_at: string;
+    has_owner: boolean;
   };
   history: { to_status: SosStatus; note: string | null; created_at: string }[];
   assignment: {
@@ -99,23 +103,13 @@ export function priorityFactorLabel(label: string, t: TFunction): string {
   return label;
 }
 
-/** First time each timeline step was reached, from the status history. */
-function stepTimes(history: TrackResponse["history"]) {
-  const times: Record<string, string> = {};
-  for (const step of CITIZEN_TIMELINE) {
-    const hit = history.find((h) => step.reachedBy.includes(h.to_status));
-    if (hit) times[step.key] = hit.created_at;
-  }
-  return times;
-}
-
 export function SosTracker({ reference, tokenFromUrl }: { reference: string; tokenFromUrl: string | null }) {
   const [token, setToken] = useState<string | null>(tokenFromUrl);
   const [data, setData] = useState<TrackResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [cancelling, setCancelling] = useState(false);
-  const lastStatus = useRef<SosStatus | null>(null);
+  const lastUpdate = useRef<string | null>(null);
   const [announce, setAnnounce] = useState("");
   const [shareLive, setShareLive] = useState(false);
   // Looking up the signed-in account's own SOS when this device has no code.
@@ -161,29 +155,22 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
       const json = (await res.json()) as TrackResponse;
       setError(null);
       setData(json);
-      const prev = lastStatus.current;
-      if (prev && prev !== json.sos.status) {
-        const team = json.assignment?.rescue_teams?.call_sign ?? "";
-        const tt = tRef.current;
-        const msg =
-          json.sos.status === "assigned" || json.sos.status === "accepted"
-            ? tt("sos.tracker.toastAssigned", { team })
-            : json.sos.status === "en_route"
-              ? tt("sos.tracker.toastDispatched", { team })
-              : json.sos.status === "arrived"
-                ? tt("sos.tracker.toastArrived", { team })
-                : json.sos.status === "resolved"
-                  ? tt("sos.tracker.toastCompleted")
-                  : json.sos.status === "acknowledged"
-                    ? tt("sos.tracker.toastAcknowledged")
-                    : null;
-        if (msg) {
-          toast.success(msg);
-          setAnnounce(msg);
-          if ("vibrate" in navigator) navigator.vibrate?.(120);
-        }
+      const state = {
+        status: json.sos.status,
+        assignment: json.assignment,
+        team: json.assignment?.rescue_teams?.call_sign ?? null,
+        position: json.teamLocation,
+      };
+      const key = sosUpdateKey(state);
+      const step = sosStep(state);
+      if (lastUpdate.current && lastUpdate.current !== key && step !== "received" && step !== "cancelled") {
+        const msg = tRef.current(`sos.update.${step}`, { team: state.team ?? "" });
+        if (step === "reassigning") toast.warning(msg, { duration: 15_000 });
+        else toast.success(msg);
+        setAnnounce(msg);
+        if ("vibrate" in navigator) navigator.vibrate?.(120);
       }
-      lastStatus.current = json.sos.status;
+      lastUpdate.current = key;
     } catch {
       setError(tRef.current("sos.tracker.connectionLost"));
     }
@@ -278,10 +265,11 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
   }
 
   const { sos, assignment, history } = data;
-  const times = stepTimes(history);
+  const times = timelineTimes(history);
   const closed = !isSosOpen(sos.status);
   const cancelled = sos.status === "cancelled";
   const team = assignment?.status !== "cancelled" ? assignment?.rescue_teams : null;
+  const cancelledTeam = assignment?.status === "cancelled" ? assignment.rescue_teams : null;
 
   return (
     <div className="grid gap-4">
@@ -326,6 +314,19 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
       </section>
 
       {shareLive && !closed && <LiveLocationShare reference={reference} token={token} />}
+      {!closed && <SosNotices reference={reference} token={token} hasOwner={sos.has_owner} />}
+
+      {!team && !closed && (
+        <section className="flex gap-3 rounded-2xl border-2 border-watch bg-watch-soft p-4 text-watch-ink" data-testid="no-team-card">
+          <Clock3 className="mt-0.5 size-6 shrink-0" aria-hidden />
+          <div>
+            <p className="text-lg font-bold">
+              {cancelledTeam ? t("sos.tracker.teamCannotCome", { team: cancelledTeam.call_sign }) : t("sos.tracker.noTeamYet")}
+            </p>
+            <p className="mt-1 text-sm">{t("sos.tracker.choosingTeam")}</p>
+          </div>
+        </section>
+      )}
 
       {team && !closed && (
         <section className="rounded-2xl border-2 border-info bg-info-soft p-4 text-info-ink" data-testid="team-card">
@@ -346,7 +347,9 @@ export function SosTracker({ reference, tokenFromUrl }: { reference: string; tok
               ? t("sos.tracker.teamEnRoute", { team: team.call_sign })
               : assignment!.status === "arrived" || assignment!.status === "in_progress"
                 ? t("sos.tracker.teamArrived", { team: team.call_sign })
-                : t("sos.tracker.teamPreparing")}
+                : assignment!.status === "accepted"
+                  ? t("sos.tracker.teamPreparing")
+                  : t("sos.tracker.teamConfirming")}
           </p>
         </section>
       )}

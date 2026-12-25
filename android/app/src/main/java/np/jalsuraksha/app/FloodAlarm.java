@@ -30,6 +30,8 @@ public class FloodAlarm extends BroadcastReceiver {
 
     /** Must match the channel id sent by the server (lib/services/fcm.ts) and the manifest default. */
     static final String CHANNEL = "flood-alarm";
+    /** News about the person's own SOS (team assigned, on the way, …): the phone's normal sound. */
+    static final String SOS_CHANNEL = "sos-updates";
 
     private static final String ACTION_SILENCE = "np.jalsuraksha.app.SILENCE_ALARM";
     private static final int NOTIFICATION_ID = 0;
@@ -58,6 +60,12 @@ public class FloodAlarm extends BroadcastReceiver {
         channel.setLightColor(Color.RED);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         manager.createNotificationChannel(channel);
+
+        NotificationChannel sos = new NotificationChannel(SOS_CHANNEL, "My SOS updates", NotificationManager.IMPORTANCE_HIGH);
+        sos.setDescription("Tells you when your rescue team is assigned, on the way and arriving.");
+        sos.enableVibration(true);
+        sos.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        manager.createNotificationChannel(sos);
     }
 
     static void ring(Context context, String messageId, String title, String body, Map<String, String> data) {
@@ -122,14 +130,14 @@ public class FloodAlarm extends BroadcastReceiver {
         Intent open = new Intent(context, MainActivity.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP)
             .putExtras(alert);
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, isSos(alert) ? SOS_CHANNEL : CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_alarm)
             .setColor(Color.RED)
             .setContentTitle(alert.getString("alarmTitle"))
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setCategory(isSos(alert) ? NotificationCompat.CATEGORY_STATUS : NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setSilent(silent)
@@ -143,8 +151,13 @@ public class FloodAlarm extends BroadcastReceiver {
         NotificationManagerCompat.from(context).notify(tag, NOTIFICATION_ID, notification);
     }
 
-    /** One notification per alert: an update replaces the earlier one. */
+    private static boolean isSos(Bundle alert) {
+        return "sos".equals(alert.getString("kind"));
+    }
+
+    /** One notification per alert (or SOS): an update replaces the earlier one. */
     private static String tag(Bundle alert) {
+        if (isSos(alert)) return alert.getString("tag", "sos");
         String id = alert.getString("alertId", "");
         return id.isEmpty() ? "alarm-test" : "alert:" + id;
     }

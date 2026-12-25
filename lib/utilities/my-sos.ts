@@ -56,9 +56,37 @@ export async function syncAccountSos(): Promise<MySos[]> {
   return readMySos();
 }
 
+/** True when this device's session (an account or a guest) is the one that sent the SOS. */
+export async function isMySos(ref: string): Promise<boolean> {
+  const res = await fetch("/api/sos/mine", { cache: "no-store" });
+  if (!res.ok) return false;
+  const { sos } = (await res.json()) as { sos?: MySos[] };
+  return Boolean(sos?.some((s) => s.ref === ref));
+}
+
 /** True only on the device that sent this SOS with its own GPS position. */
 export function sharesLiveLocation(ref: string): boolean {
   return readMySos().find((s) => s.ref === ref)?.live === true;
+}
+
+const SEEN_KEY = "js:sos-updates-seen";
+
+/**
+ * Remembers an SOS update; true when it is news on this device. The first one
+ * for an SOS is not: the person has just sent it or opened its page.
+ */
+export function markSosUpdateSeen(ref: string, key: string): boolean {
+  try {
+    const all = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}") as Record<string, string[]>;
+    const seen = all[ref];
+    if (seen?.includes(key)) return false;
+    const known = new Set(readMySos().map((s) => s.ref));
+    const kept = Object.fromEntries(Object.entries(all).filter(([r]) => known.has(r)));
+    localStorage.setItem(SEEN_KEY, JSON.stringify({ ...kept, [ref]: [...(seen ?? []), key].slice(-40) }));
+    return seen !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 const PHONE_KEY = "js:sos-phone";
