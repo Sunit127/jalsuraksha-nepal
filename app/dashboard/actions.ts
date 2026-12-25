@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { syncHydromet } from "@/lib/hydromet/sync";
 import { importReferenceData } from "@/lib/services/reference-data";
 import { sendAlertPush } from "@/lib/services/push";
-import { sendMissionPush } from "@/lib/services/missions";
+import { sendMissionEndedPush, sendMissionPush } from "@/lib/services/missions";
 import { sendSosUpdate } from "@/lib/services/sos-updates";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { parseShelterCsv } from "@/lib/utilities/shelter-csv";
@@ -68,7 +68,7 @@ export async function assignRescueTeam(input: {
     p_expected_team_id: parsed.data.expectedTeamId as string,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
-  after(() => Promise.all([sendSosUpdate(parsed.data.sosId), sendMissionPush(parsed.data.sosId)]));
+  after(() => Promise.all([sendSosUpdate(parsed.data.sosId), sendMissionPush(parsed.data.sosId), sendMissionEndedPush(parsed.data.sosId)]));
   revalidatePath("/dashboard", "layout");
   return { ok: true, message: "Rescue team assigned." };
 }
@@ -102,7 +102,7 @@ export async function resolveSos(sosId: string, note?: string): Promise<OpsResul
     p_note: (typeof note === "string" && note.trim().slice(0, 300)) || undefined,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
-  after(() => sendSosUpdate(id.data));
+  after(() => Promise.all([sendSosUpdate(id.data), sendMissionEndedPush(id.data)]));
   return { ok: true, message: "Incident marked resolved." };
 }
 
@@ -253,7 +253,10 @@ export async function recordTeamUpdate(input: { assignmentId: string; status: As
     p_note: `${label} — reported by the team (radio/phone), recorded by the control centre`,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
-  if (assignment) after(() => sendSosUpdate(assignment.sos_id));
+  if (assignment) {
+    const ended = assignment.status === "cancelled" || assignment.status === "completed";
+    after(() => Promise.all([sendSosUpdate(assignment.sos_id), ended && sendMissionEndedPush(assignment.sos_id)]));
+  }
   revalidatePath("/dashboard");
   return { ok: true, message: `Recorded: ${label}` };
 }

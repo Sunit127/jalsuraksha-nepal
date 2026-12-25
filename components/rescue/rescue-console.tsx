@@ -124,7 +124,7 @@ export function RescueConsole({
       if (citizenSafe) toast.success(title, { description: body, duration: 15_000 });
       else toast.info(title, { description: body, duration: 15_000 });
       if ("vibrate" in navigator) navigator.vibrate?.([100, 60, 100]);
-      showDesktopAlert({ title, body, tag: `mission-closed:${id}`, urgent: true });
+      showDesktopAlert({ title, body, tag: `mission:${id}`, urgent: true });
     }
     prevActive.current = nowActive;
   }, [assignments, incidents]);
