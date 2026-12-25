@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createMissionKey, readMissionKey } from "@/lib/services/mission-key";
-import { missionText } from "@/lib/utilities/mission-text";
+import { missionEndedText, missionText } from "@/lib/utilities/mission-text";
 
 vi.mock("server-only", () => ({}));
 
@@ -28,5 +28,18 @@ describe("missionText", () => {
     expect(text.title).toContain("SOS-NEP-1001");
     expect(text.body).toMatch(/^3 people · injured · Bharatpur-2\. /);
     expect(missionText({ reference_code: "x", people_count: 1, location_name: null, injured: false }).body).toMatch(/^1 person\. /);
+  });
+});
+
+describe("missionEndedText", () => {
+  const body = (actor_role: string, to_status: string) => missionEndedText("SOS-NEP-1001", { actor_role, to_status })?.body;
+  it("says why the crew can stand down", () => {
+    expect(body("citizen", "cancelled")).toContain("safe");
+    expect(body("operator", "assigned")).toContain("Another team");
+    expect(body("operator", "resolved")).toContain("control centre");
+  });
+  it("is silent when the crew ended the mission itself", () => {
+    expect(body("rescue", "resolved")).toBeUndefined();
+    expect(body("rescue", "acknowledged")).toBeUndefined();
   });
 });

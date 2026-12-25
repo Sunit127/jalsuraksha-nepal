@@ -375,7 +375,9 @@ citizens may cancel from any open state. Authoritative table:
    `/api/rescue/missions` in the background instead, with a signed 30-day key
    that only names the person: role and team are checked on every request. The
    text has reference, head count and place name, never a name, phone number or
-   exact position. Crew turn it on in the portal; signing out stops it.
+   exact position. "MISSION CANCELLED" follows when someone else ends the mission:
+   the person is safe, another team took over, or the control centre closed it
+   (told apart by the history entry written in the same transaction). Crew turn it on in the portal; signing out stops it.
 9. **Community hazard reporting** — type/severity/GPS/photo; confirmations;
    duplicates within 150 m of the same type are grouped (`duplicate_of`); a
    duplicate from another user counts as a confirmation, and nobody can

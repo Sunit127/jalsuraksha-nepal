@@ -8,8 +8,8 @@ import { enableMissionNotices, linkMissionNotices, type MissionNoticeState } fro
 import { cn } from "@/lib/utils";
 
 const TEXT: Record<MissionNoticeState, string> = {
-  on: "This device tells you about new missions, also when it is locked.",
-  off: "Get a notice on this device when your team gets a mission, also when it is locked.",
+  on: "This device tells you about new and cancelled missions, also when it is locked.",
+  off: "Get a notice on this device when your team gets a mission or one is cancelled, also when it is locked.",
   blocked: "Notifications or location are off for this app. Allow them in the device's settings to hear about new missions.",
   unavailable: "Keep this page open to hear about new missions, or install the latest app.",
 };

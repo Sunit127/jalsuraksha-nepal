@@ -1,4 +1,5 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
+import { sendMissionEndedPush } from "@/lib/services/missions";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { clientIp, rateLimit } from "@/lib/utilities/rate-limit";
 import { sosTrackQuerySchema } from "@/lib/validation/schemas";
@@ -31,6 +32,7 @@ export async function POST(request: NextRequest) {
         { status: notFound ? 404 : 500 },
       );
     }
+    if (data) after(() => sendMissionEndedPush(data.id));
     return NextResponse.json({ status: data?.status ?? "cancelled" });
   } catch (error) {
     console.error("[api/sos/cancel] failed", error);
