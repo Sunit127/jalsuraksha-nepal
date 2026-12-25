@@ -1,7 +1,8 @@
 "use client";
 
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { isNativeApp, nativePushAvailable } from "@/lib/native/app";
+import { emitPushedAlert } from "@/lib/utilities/push-alerts";
 
 export type FloodWatchStatus = {
   /** The person turned it on. */
@@ -20,6 +21,7 @@ type FloodWatchPlugin = {
   enable(): Promise<FloodWatchStatus>;
   disable(): Promise<FloodWatchStatus>;
   test(): Promise<void>;
+  addListener(event: "alert", listener: (event: { alertId: string }) => void): Promise<PluginListenerHandle>;
 };
 
 const FloodWatch = registerPlugin<FloodWatchPlugin>("FloodWatch");
@@ -30,6 +32,12 @@ const FloodWatch = registerPlugin<FloodWatchPlugin>("FloodWatch");
  */
 export function floodWatchAvailable(): boolean {
   return isNativeApp() && Capacitor.getPlatform() === "ios" && !nativePushAvailable() && Capacitor.isPluginAvailable("FloodWatch");
+}
+
+/** App open: the watch found a new alert, so fetch it and ring now even if the live connection dropped. */
+export function listenToFloodWatch() {
+  if (!floodWatchAvailable()) return;
+  void FloodWatch.addListener("alert", ({ alertId }) => emitPushedAlert(alertId)).catch(() => undefined);
 }
 
 export async function floodWatchStatus(): Promise<FloodWatchStatus | null> {

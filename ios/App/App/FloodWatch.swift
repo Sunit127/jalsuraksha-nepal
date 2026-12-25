@@ -1,6 +1,7 @@
 import AVFoundation
 import Capacitor
 import CoreLocation
+import MediaPlayer
 import UIKit
 import UserNotifications
 
@@ -20,7 +21,7 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
 
     private static let enabledKey = "floodwatch.enabled"
     private static let seenKey = "floodwatch.seen"
-    private static let pollSeconds = 20
+    private static let pollSeconds = 10
     /// Without a successful check for this long, the person is told.
     private static let stalledSeconds: TimeInterval = 30 * 60
     private static let maxSirenSeconds: TimeInterval = 180
@@ -51,6 +52,11 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
     private var player: AVAudioPlayer?
     private var sirenStop: DispatchWorkItem?
     private var onPermission: (() -> Void)?
+    /// Only its slider is used: iOS has no other way to change the volume.
+    private let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 1, height: 1))
+    private var volumeBefore: Float?
+    /// Tells the open page about a new alert (set by FloodWatchPlugin).
+    var onAlertWhileOpen: ((String) -> Void)?
 
     var isEnabled: Bool { defaults.bool(forKey: Self.enabledKey) }
     var isRunning: Bool { timer != nil }
@@ -71,6 +77,22 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
         location.showsBackgroundLocationIndicator = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(appOpened), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    // MARK: Log
+
+    /// What the watch did, on this phone only (Library/Caches/floodwatch.log), to
+    /// find out why an alarm did or did not ring. Holds no location.
+    private static let logURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("floodwatch.log")
+
+    private func log(_ message: String) {
+        let state = ["active", "inactive", "background"][UIApplication.shared.applicationState.rawValue]
+        let line = "\(ISO8601DateFormatter().string(from: Date())) [\(state)] \(message)\n"
+        var text = (try? String(contentsOf: Self.logURL, encoding: .utf8)) ?? ""
+        if text.count > 60_000 { text = String(text.suffix(30_000)) }
+        // Readable while the phone is locked, or logging would stop there.
+        try? Data((text + line).utf8).write(to: Self.logURL, options: .completeFileProtectionUntilFirstUserAuthentication)
     }
 
     // MARK: On / off (main thread)
@@ -104,6 +126,7 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
     /// Starts again if the person had it on: at launch, on opening the app, and
     /// when iOS relaunches the app in the background after the phone moved.
     func resume() {
+        log("resume enabled=\(isEnabled) location=\(locationStatus.rawValue) running=\(isRunning)")
         guard isEnabled, locationAllowed else {
             stopRunning()
             return
@@ -133,6 +156,7 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
     /// The person swiped the app away: iOS allows no more background work.
     func appWillTerminate() {
         guard isEnabled, isRunning else { return }
+        log("terminated by iOS or the person")
         notify(
             id: Self.stalledId,
             title: "Flood alarm is OFF · बाढी अलार्म बन्द छ",
@@ -156,12 +180,16 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
     private func check() {
         guard !checking, let url = Self.feedURL else { return }
         checking = true
-        session.dataTask(with: url) { data, response, _ in
-            let ok = (response as? HTTPURLResponse)?.statusCode == 200
+        session.dataTask(with: url) { data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let ok = status == 200
             let feed = ok ? data.flatMap { try? JSONDecoder().decode(Feed.self, from: $0) } : nil
             DispatchQueue.main.async {
                 self.checking = false
-                guard let feed, self.isEnabled else { return }
+                guard let feed, self.isEnabled else {
+                    self.log("check failed status=\(status) \(error?.localizedDescription ?? "")")
+                    return
+                }
                 self.lastCheck = Date()
                 self.postponeStalledNotice()
                 self.handle(feed.alerts)
@@ -171,18 +199,22 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
 
     private func handle(_ alerts: [Item]) {
         let seen = defaults.dictionary(forKey: Self.seenKey) as? [String: Int]
+        let fresh = alerts.filter { $0.rank > (seen?[$0.id] ?? -1) }
+        log("check ok active=\(alerts.count) new=\(fresh.count) first=\(seen == nil)")
         defaults.set(Dictionary(alerts.map { ($0.id, $0.rank) }, uniquingKeysWith: max), forKey: Self.seenKey)
         // First check after turning it on: what is already active is not news.
-        guard let seen else { return }
+        guard seen != nil else { return }
         // With the app open, the page shows the alert and rings its own siren.
-        guard UIApplication.shared.applicationState != .active else { return }
-        let new = alerts.filter { $0.rank > (seen[$0.id] ?? -1) }
-        for alert in new {
+        guard UIApplication.shared.applicationState != .active else {
+            if let alert = fresh.first { onAlertWhileOpen?(alert.id) }
+            return
+        }
+        for alert in fresh {
             notify(
                 id: "alert:\(alert.id)", title: alert.title, body: alert.body,
                 sound: alert.urgent ? UNNotificationSound(named: UNNotificationSoundName("siren.wav")) : .default)
         }
-        if new.contains(where: { $0.urgent }) { startSiren(for: Self.maxSirenSeconds) }
+        if fresh.contains(where: { $0.urgent }) { startSiren(for: Self.maxSirenSeconds) }
     }
 
     /// Replaced on every successful check, so it only shows if checking stops.
@@ -204,7 +236,10 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
         content.sound = sound
         content.threadIdentifier = "flood-alerts"
         let trigger = after.map { UNTimeIntervalNotificationTrigger(timeInterval: $0, repeats: false) }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger)) { error in
+            guard let error else { return }
+            DispatchQueue.main.async { self.log("notification failed \(error)") }
+        }
     }
 
     // MARK: Siren
@@ -232,11 +267,13 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
             let siren = try player ?? AVAudioPlayer(contentsOf: url)
             siren.numberOfLoops = -1
             siren.volume = 1
-            siren.play()
+            let playing = siren.play()
+            raiseVolume(audio)
             player = siren
+            log("siren playing=\(playing) volume=\(audio.outputVolume) output=\(audio.currentRoute.outputs.map { $0.portType.rawValue })")
         } catch {
             // The notification still plays the siren once.
-            CAPLog.print("[FloodWatch] siren playback failed", error)
+            log("siren failed \(error)")
         }
         sirenStop?.cancel()
         let stop = DispatchWorkItem { [weak self] in self?.stopSiren() }
@@ -244,12 +281,40 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: stop)
     }
 
+    /// The siren plays at the media volume, which may be low or off: full volume
+    /// while it rings, then back. Never into headphones, which could hurt.
+    private func raiseVolume(_ audio: AVAudioSession) {
+        let outputs = audio.currentRoute.outputs
+        guard volumeBefore == nil, !outputs.isEmpty, outputs.allSatisfy({ $0.portType == .builtInSpeaker }) else { return }
+        volumeBefore = audio.outputVolume
+        setVolume(1)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.log("volume now \(audio.outputVolume)") }
+    }
+
+    private func setVolume(_ volume: Float) {
+        if volumeView.superview == nil {
+            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+            windows.first?.addSubview(volumeView)
+        }
+        // The slider follows the current volume a moment after it is shown.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+            let slider = self.volumeView.subviews.compactMap { $0 as? UISlider }.first
+            slider?.value = volume
+            slider?.sendActions(for: .valueChanged)
+        }
+    }
+
     private func stopSiren() {
         sirenStop?.cancel()
         sirenStop = nil
         guard let siren = player else { return }
+        log("siren stopped after playing=\(siren.isPlaying)")
         siren.stop()
         player = nil
+        if let volume = volumeBefore {
+            volumeBefore = nil
+            setVolume(volume)
+        }
         // Back to what AppDelegate sets for the page's own siren.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
     }
@@ -289,6 +354,10 @@ class FloodWatchPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "disable", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "test", returnType: CAPPluginReturnPromise)
     ]
+
+    override func load() {
+        FloodWatch.shared.onAlertWhileOpen = { [weak self] id in self?.notifyListeners("alert", data: ["alertId": id]) }
+    }
 
     @objc func status(_ call: CAPPluginCall) { DispatchQueue.main.async { self.resolveStatus(call) } }
 
