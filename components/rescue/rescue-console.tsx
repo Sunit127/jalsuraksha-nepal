@@ -28,6 +28,7 @@ import { setAvailability, updateMissionStatus } from "@/app/rescue/actions";
 import { LiveMap } from "@/components/map";
 import { OpenSosBoard, type OpenSos } from "@/components/rescue/open-sos-board";
 import { LocationShare } from "@/components/rescue/location-share";
+import { MissionNotices } from "@/components/rescue/mission-notices";
 import { DesktopAlertsToggle } from "@/components/shared/desktop-alerts-toggle";
 import { LogoMark } from "@/components/shared/logo";
 import { AssignmentStatusBadge, PriorityBadge, TeamStatusBadge } from "@/components/shared/status-badges";
@@ -47,6 +48,7 @@ import { SITUATION_LABEL } from "@/lib/risk-engine/sos-priority";
 import type { StaffSos } from "@/lib/supabase/ops-queries";
 import { getSupabaseBrowserClient, prepareRealtime } from "@/lib/supabase/client";
 import { useResync } from "@/lib/supabase/use-realtime-rows";
+import { forgetMissionNotices } from "@/lib/utilities/mission-notices";
 import { showDesktopAlert } from "@/lib/utilities/desktop-alerts";
 import { formatClock, formatPhone, timeAgo } from "@/lib/utilities/format";
 import { formatDistance, haversineMeters } from "@/lib/utilities/geo";
@@ -250,7 +252,12 @@ export function RescueConsole({
           <Button asChild variant="ghost" size="icon-sm" className="text-slate-300 hover:bg-white/10 hover:text-white">
             <Link href="/citizen" aria-label="Open the citizen app"><House /></Link>
           </Button>
-          <form action={signOut}>
+          <form
+            action={async () => {
+              await forgetMissionNotices();
+              await signOut();
+            }}
+          >
             <Button type="submit" variant="ghost" size="icon-sm" className="text-slate-300 hover:bg-white/10 hover:text-white" aria-label="Sign out">
               <LogOut />
             </Button>
@@ -293,11 +300,15 @@ export function RescueConsole({
                   aria-label="Available for dispatch"
                 />
               </label>
-              <DesktopAlertsToggle
-                className="basis-full"
-                enableLabel="Notify this device about new missions (even when the app is in the background)"
-                onLabel="Mission notifications are on for this device."
-              />
+              {staffView ? (
+                <DesktopAlertsToggle
+                  className="basis-full"
+                  enableLabel="Notify this device about new missions (even when the app is in the background)"
+                  onLabel="Mission notifications are on for this device."
+                />
+              ) : (
+                <MissionNotices className="basis-full" />
+              )}
             </div>
 
             {!active || !incident ? (

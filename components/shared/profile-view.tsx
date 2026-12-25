@@ -8,6 +8,7 @@ import { House, Loader2, LogOut, Phone, Save, ShieldCheck, Siren } from "lucide-
 import { toast } from "sonner";
 import { setSafetyStatus, updateProfile } from "@/app/citizen/actions";
 import { signOut } from "@/app/auth/actions";
+import { forgetMissionNotices } from "@/lib/utilities/mission-notices";
 import { MySosList } from "@/components/sos/my-sos-list";
 import { PhoneSetupCard } from "@/components/native/phone-setup-card";
 import { Button } from "@/components/ui/button";
@@ -168,7 +169,12 @@ export function ProfileView({ profile, email }: { profile: Profile | null; email
         </ul>
       </section>
 
-      <form action={signOut}>
+      <form
+        action={async () => {
+          await forgetMissionNotices();
+          await signOut();
+        }}
+      >
         <Button type="submit" variant="ghost" className="w-full"><LogOut /> {t("account.profile.signOut")}</Button>
       </form>
     </div>

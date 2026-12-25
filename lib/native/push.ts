@@ -3,6 +3,7 @@
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { FirebaseMessagingPlugin } from "@capacitor-firebase/messaging";
 import { nativePushAvailable } from "@/lib/native/app";
+import { announceMission } from "@/lib/utilities/announce-mission";
 import { emitPushedAlert } from "@/lib/utilities/push-alerts";
 
 let started: Promise<void> | null = null;
@@ -63,10 +64,25 @@ export async function linkNativePush(): Promise<boolean> {
   return token ? saveToken(token) : false;
 }
 
+/** Before signing out: flood alerts keep coming, news for the account does not. */
+export async function unlinkNativePush(): Promise<void> {
+  const token = nativePushToken();
+  if (!token) return;
+  await fetch("/api/push/subscribe", {
+    method: "POST",
+    // No cookies: saved as a device without a person.
+    credentials: "omit",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fcmToken: token }),
+    signal: AbortSignal.timeout(4000),
+  }).catch(() => undefined);
+}
+
 /** News about the person's own SOS is shown by the page (SosUpdateToasts), not as a flood alert. */
-function announce(data: unknown) {
+function announce(data: unknown, title?: string, body?: string) {
   const { alertId, kind } = (data ?? {}) as { alertId?: string; kind?: string };
-  if (kind !== "sos") emitPushedAlert(alertId ?? null);
+  if (kind === "mission") announceMission(title ?? "NEW MISSION", body ?? "");
+  else if (kind !== "sos") emitPushedAlert(alertId ?? null);
 }
 
 function openFromNotification(data: unknown) {
@@ -87,7 +103,7 @@ async function registerAndroid() {
   await PushNotifications.addListener("registration", ({ value }) => void saveToken(value));
   await PushNotifications.addListener("registrationError", (err) => console.warn("[push] native registration failed", err.error));
   // App open: the in-app siren takes over (fetches the alert and rings).
-  await PushNotifications.addListener("pushNotificationReceived", (n) => announce(n.data));
+  await PushNotifications.addListener("pushNotificationReceived", (n) => announce(n.data, n.title, n.body));
   // Tapped on the lock screen / shade: open that alert.
   await PushNotifications.addListener("pushNotificationActionPerformed", ({ notification }) => openFromNotification(notification.data));
   await PushNotifications.register();
@@ -105,7 +121,7 @@ async function registerIos() {
 
   // The FCM token can arrive after the APNs token, so listen as well as ask.
   await FirebaseMessaging.addListener("tokenReceived", ({ token }) => void saveToken(token));
-  await FirebaseMessaging.addListener("notificationReceived", ({ notification }) => announce(notification.data));
+  await FirebaseMessaging.addListener("notificationReceived", ({ notification }) => announce(notification.data, notification.title, notification.body));
   await FirebaseMessaging.addListener("notificationActionPerformed", ({ notification }) => openFromNotification(notification.data));
   try {
     const { token } = await FirebaseMessaging.getToken();

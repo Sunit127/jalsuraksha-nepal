@@ -14,8 +14,8 @@ export type AlertPushPayload = {
   urgent: boolean;
   /** Lets open pages fetch the alert straight away and ring their siren. */
   alertId: string;
-  /** "sos": news about someone's own SOS, with a normal sound instead of the siren. */
-  kind?: "sos";
+  /** "sos": news about someone's own SOS, with a normal sound instead of the siren. "mission": a rescue crew's new mission. */
+  kind?: "sos" | "mission";
 };
 
 const SEVERITY_RANK: Record<Alert["severity"], number> = { info: 0, watch: 1, high: 2, danger: 3 };

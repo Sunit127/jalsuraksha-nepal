@@ -125,6 +125,7 @@ Next.js on Vercel                                                 │
        │                        uses service key server-side only  │
        ├─ GET  /api/sos/track   token-based status fallback        │
        ├─ POST /api/sos/updates latest news for the sender (token) │
+       ├─ POST /api/rescue/missions new missions for a crew (key)  │
        ├─ GET  /api/health      public ok flag; staff readiness    │
        ├─ POST /api/sos/cancel  guest "I am safe now" (token)      │
        ├─ POST /api/sos/location live caller position (token)     │
@@ -367,6 +368,14 @@ citizens may cancel from any open state. Authoritative table:
    cancels, the timeline goes back and the page says so. The apps keep sending
    the crew's position with the phone locked or in Maps
    (`/api/rescue/location`, access token); a browser stops when hidden.
+
+   **Notices to the crew:** assigning a team pushes "NEW MISSION" to the devices
+   of all its members (`lib/services/missions.ts`; Android channel `missions`,
+   normal sound). The iPhone app without Apple push asks
+   `/api/rescue/missions` in the background instead, with a signed 30-day key
+   that only names the person: role and team are checked on every request. The
+   text has reference, head count and place name, never a name, phone number or
+   exact position. Crew turn it on in the portal; signing out stops it.
 9. **Community hazard reporting** — type/severity/GPS/photo; confirmations;
    duplicates within 150 m of the same type are grouped (`duplicate_of`); a
    duplicate from another user counts as a confirmation, and nobody can

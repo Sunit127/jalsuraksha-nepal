@@ -56,6 +56,14 @@ describe("fcmMessage", () => {
     expect(m.apns.payload.aps).toMatchObject({ sound: "default", "interruption-level": "time-sensitive" });
   });
 
+  it("tells a rescue crew about a mission on its own channel, without the siren", () => {
+    const m = fcmMessage("tok", { title: "NEW MISSION", body: "b", tag: "mission:1", url: "/rescue", urgent: false, alertId: "", kind: "mission" }, 600).message;
+    expect(m.android.notification).toMatchObject({ channel_id: "missions", default_sound: true, tag: "mission:1" });
+    expect(m.android.notification).not.toHaveProperty("sound");
+    expect(m.data).toMatchObject({ kind: "mission", url: "/rescue" });
+    expect(m.apns.payload.aps).toMatchObject({ sound: "default", "interruption-level": "time-sensitive" });
+  });
+
   it("plays the bundled siren on iPhones for urgent alerts, time-sensitive, expiring with the alert", () => {
     const now = 1_800_000_000_000;
     const urgent = fcmMessage("tok", { title: "DANGER", body: "Move", tag: "alert:a1", url: "/x", urgent: true, alertId: "a1" }, 600, now);
