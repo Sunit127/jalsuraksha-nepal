@@ -15,6 +15,8 @@ export const FCM_PREFIX = "fcm:";
 export const FLOOD_ALARM_CHANNEL = "flood-alarm";
 /** Also created there: news about the person's own SOS, with the normal notification sound. */
 export const SOS_UPDATES_CHANNEL = "sos-updates";
+/** Also created there: a rescue crew's new missions. */
+export const MISSIONS_CHANNEL = "missions";
 
 type ServiceAccount = { project_id: string; client_email: string; private_key: string };
 
@@ -73,7 +75,7 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
   return data.access_token;
 }
 
-export type FcmAlert = { title: string; body: string; tag: string; url: string; urgent: boolean; alertId: string; kind?: "sos" };
+export type FcmAlert = { title: string; body: string; tag: string; url: string; urgent: boolean; alertId: string; kind?: "sos" | "mission" };
 
 /** iOS: the siren in the app bundle (ios/App/App/siren.wav, under 30 s as iOS requires). */
 export const IOS_SIREN = "siren.wav";
@@ -86,22 +88,22 @@ export const IOS_SIREN = "siren.wav";
  *    so they break through Focus and notification summaries.
  */
 export function fcmMessage(token: string, alert: FcmAlert, ttlSeconds: number, now = Date.now()) {
-  const sos = alert.kind === "sos";
+  const { kind } = alert;
   return {
     message: {
       token,
       notification: { title: alert.title, body: alert.body },
-      data: { alertId: alert.alertId, url: alert.url, urgent: alert.urgent ? "1" : "0", ...(sos && { kind: "sos", tag: alert.tag }) },
+      data: { alertId: alert.alertId, url: alert.url, urgent: alert.urgent ? "1" : "0", ...(kind && { kind, tag: alert.tag }) },
       android: {
         priority: "HIGH",
         ttl: `${ttlSeconds}s`,
         notification: {
-          channel_id: sos ? SOS_UPDATES_CHANNEL : FLOOD_ALARM_CHANNEL,
+          channel_id: kind === "sos" ? SOS_UPDATES_CHANNEL : kind === "mission" ? MISSIONS_CHANNEL : FLOOD_ALARM_CHANNEL,
           tag: alert.tag,
           notification_priority: "PRIORITY_MAX",
           visibility: "PUBLIC",
-          default_sound: sos,
-          ...(!sos && { sound: "siren" }),
+          default_sound: Boolean(kind),
+          ...(!kind && { sound: "siren" }),
         },
       },
       apns: {
@@ -115,8 +117,8 @@ export function fcmMessage(token: string, alert: FcmAlert, ttlSeconds: number, n
         payload: {
           aps: {
             sound: alert.urgent ? IOS_SIREN : "default",
-            "interruption-level": alert.urgent || sos ? "time-sensitive" : "active",
-            "thread-id": sos ? "sos-updates" : "flood-alerts",
+            "interruption-level": alert.urgent || kind ? "time-sensitive" : "active",
+            "thread-id": kind === "sos" ? "sos-updates" : kind === "mission" ? "missions" : "flood-alerts",
           },
         },
       },

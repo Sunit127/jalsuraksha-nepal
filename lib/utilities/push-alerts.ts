@@ -122,6 +122,20 @@ export async function linkPushSubscription(): Promise<boolean> {
   return sub ? save(sub) : false;
 }
 
+/** Before signing out: flood alerts keep coming, news for the account does not. */
+export async function unlinkPushSubscription(): Promise<void> {
+  const sub = await (await registration())?.pushManager.getSubscription();
+  if (!sub) return;
+  await fetch("/api/push/subscribe", {
+    method: "POST",
+    // No cookies: saved as a device without a person.
+    credentials: "omit",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(sub.toJSON()),
+    signal: AbortSignal.timeout(4000),
+  }).catch(() => undefined);
+}
+
 let refreshing: Promise<void> | null = null;
 
 /**

@@ -2,6 +2,7 @@
 
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { isNativeApp, nativePushAvailable } from "@/lib/native/app";
+import { announceMission } from "@/lib/utilities/announce-mission";
 import { emitPushedAlert } from "@/lib/utilities/push-alerts";
 
 export type FloodWatchStatus = {
@@ -13,6 +14,8 @@ export type FloodWatchStatus = {
   location: "always" | "whenInUse" | "denied" | "prompt";
   /** Last successful check (ms since 1970), 0 if none since the app started. */
   lastCheck: number;
+  /** It asks for the crew's new missions; missing in app versions that cannot. */
+  missions?: boolean;
 };
 
 /** Native side: ios/App/App/FloodWatch.swift */
@@ -23,6 +26,10 @@ type FloodWatchPlugin = {
   test(): Promise<void>;
   /** Asks for news about this SOS in the background until it is closed. */
   trackSos(options: { ref: string; token: string }): Promise<FloodWatchStatus>;
+  /** Asks for the crew's new missions in the background until told to stop. */
+  trackMissions(options: { key: string }): Promise<FloodWatchStatus>;
+  untrackMissions(): Promise<FloodWatchStatus>;
+  addListener(event: "mission", listener: (event: { title: string; body: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: "alert", listener: (event: { alertId: string }) => void): Promise<PluginListenerHandle>;
 };
 
@@ -40,6 +47,7 @@ export function floodWatchAvailable(): boolean {
 export function listenToFloodWatch() {
   if (!floodWatchAvailable()) return;
   void FloodWatch.addListener("alert", ({ alertId }) => emitPushedAlert(alertId)).catch(() => undefined);
+  void FloodWatch.addListener("mission", ({ title, body }) => announceMission(title, body)).catch(() => undefined);
 }
 
 export async function floodWatchStatus(): Promise<FloodWatchStatus | null> {
@@ -79,3 +87,15 @@ export async function trackSosInBackground(ref: string, token: string): Promise<
     return "unavailable";
   }
 }
+
+/** New missions for the signed-in crew with the app in the background or the phone locked. */
+export async function trackMissionsInBackground(key: string): Promise<"on" | "blocked" | "unavailable"> {
+  try {
+    const status = await FloodWatch.trackMissions({ key });
+    return status.running && status.notifications ? "on" : "blocked";
+  } catch {
+    return "unavailable";
+  }
+}
+
+export const untrackMissions = () => FloodWatch.untrackMissions().then(() => undefined, () => undefined);

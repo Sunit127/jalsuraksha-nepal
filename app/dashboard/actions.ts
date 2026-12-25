@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { syncHydromet } from "@/lib/hydromet/sync";
 import { importReferenceData } from "@/lib/services/reference-data";
 import { sendAlertPush } from "@/lib/services/push";
+import { sendMissionPush } from "@/lib/services/missions";
 import { sendSosUpdate } from "@/lib/services/sos-updates";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { parseShelterCsv } from "@/lib/utilities/shelter-csv";
@@ -67,7 +68,7 @@ export async function assignRescueTeam(input: {
     p_expected_team_id: parsed.data.expectedTeamId as string,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
-  after(() => sendSosUpdate(parsed.data.sosId));
+  after(() => Promise.all([sendSosUpdate(parsed.data.sosId), sendMissionPush(parsed.data.sosId)]));
   revalidatePath("/dashboard", "layout");
   return { ok: true, message: "Rescue team assigned." };
 }

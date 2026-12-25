@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { authorize } from "@/lib/auth/session";
+import { createMissionKey } from "@/lib/services/mission-key";
 import { sendSosUpdate } from "@/lib/services/sos-updates";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { friendlyWorkflowError } from "@/lib/utilities/errors";
@@ -32,6 +33,13 @@ export async function updateMissionStatus(input: {
   if (assignment) after(() => sendSosUpdate(assignment.sos_id));
   revalidatePath("/rescue");
   return { ok: true };
+}
+
+/** For the iPhone app, which asks for new missions itself (see lib/services/mission-key.ts). */
+export async function missionNoticeKey(): Promise<string | null> {
+  const auth = await authorize("rescue");
+  if (!auth.ok || !auth.session.userId || !auth.session.profile?.rescue_team_id) return null;
+  return createMissionKey(auth.session.userId);
 }
 
 export async function setAvailability(available: boolean): Promise<RescueResult> {
