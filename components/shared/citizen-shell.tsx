@@ -9,6 +9,7 @@ import { Logo } from "@/components/shared/logo";
 import { useCitizenData } from "@/components/shared/citizen-data";
 import { SimulationBanner } from "@/components/shared/simulation-banner";
 import { useI18n } from "@/components/i18n/i18n-provider";
+import { SosUpdateToasts } from "@/components/sos/sos-update-toasts";
 import { LanguageSwitcher } from "@/components/i18n/language-switcher";
 import { cn } from "@/lib/utils";
 
@@ -103,6 +104,7 @@ export function CitizenShell({ children }: { children: React.ReactNode }) {
         <main className={cn("flex-1", fullBleed ? "" : "px-4 pt-4 pb-28")}>{children}</main>
 
         <AlertAlarm alerts={alerts} />
+        <SosUpdateToasts />
 
         <nav
           aria-label={t("common.nav.main")}

@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MapPin, MapPinOff, Pause, Play } from "lucide-react";
-import { shareTeamLocation } from "@/app/rescue/actions";
+import { isNativeApp, nativePostJson, startNativeTracking } from "@/lib/native/app";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { haversineMeters } from "@/lib/utilities/geo";
 import { timeAgo } from "@/lib/utilities/format";
 import { cn } from "@/lib/utils";
@@ -11,13 +12,33 @@ const MIN_INTERVAL_MS = 15_000;
 const HEARTBEAT_MS = 60_000;
 const MIN_MOVE_M = 25;
 
+type Fix = { latitude: number; longitude: number; accuracy: number; heading?: number | null; speed?: number | null };
+
+async function sendTeamLocation({ latitude, longitude, accuracy, heading, speed }: Fix): Promise<boolean> {
+  const body = { latitude, longitude, accuracyM: accuracy, headingDeg: heading ?? null, speedMps: speed ?? null };
+  if (isNativeApp()) {
+    // Native requests keep working with the phone locked or in Maps, but carry no cookies.
+    const { data } = await getSupabaseBrowserClient().auth.getSession();
+    if (!data.session) return false;
+    return (await nativePostJson("/api/rescue/location", body, { Authorization: `Bearer ${data.session.access_token}` })) === 200;
+  }
+  const res = await fetch("/api/rescue/location", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return res.ok;
+}
+
 type ShareState = "starting" | "sharing" | "paused" | "denied" | "unavailable";
 
 /**
  * Shares the team's GPS position during an active mission so the person in
  * need and the control centre can see the team approaching. Sends after
  * moving 25 m (at most every 15 s), plus a heartbeat every minute so the
- * position never looks stale while the team is stationary.
+ * position never looks stale while the team is stationary. The apps keep
+ * sending with the phone locked or while the crew navigates in Maps; a browser
+ * stops when its page is hidden.
  */
 export function LocationShare({ active }: { active: boolean }) {
   const [state, setState] = useState<ShareState>("starting");
@@ -33,15 +54,19 @@ export function LocationShare({ active }: { active: boolean }) {
 
   useEffect(() => {
     if (!active || paused) return;
-    if (typeof navigator === "undefined" || !("geolocation" in navigator) || !window.isSecureContext) {
+    const native = isNativeApp();
+    if (!native && (typeof navigator === "undefined" || !("geolocation" in navigator) || !window.isSecureContext)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- capability check result
       setState("unavailable");
       return;
     }
     setState("starting");
-    const send = (pos: GeolocationPosition) => {
+    let alive = true;
+    let latest: Fix | null = null;
+    const send = (fix: Fix) => {
       const now = Date.now();
-      const { latitude, longitude, accuracy, heading, speed } = pos.coords;
+      latest = fix;
+      const { latitude, longitude } = fix;
       const prev = last.current;
       const moved = prev ? haversineMeters({ lat: prev.lat, lng: prev.lng }, { lat: latitude, lng: longitude }) : Infinity;
       const due = !prev || now - prev.at >= HEARTBEAT_MS || (now - prev.at >= MIN_INTERVAL_MS && moved >= MIN_MOVE_M);
@@ -52,22 +77,43 @@ export function LocationShare({ active }: { active: boolean }) {
       const retryNextFix = () => {
         if (last.current === sent) last.current = { ...sent, at: sent.at - HEARTBEAT_MS + MIN_INTERVAL_MS };
       };
-      shareTeamLocation({ latitude, longitude, accuracyM: accuracy, headingDeg: heading, speedMps: speed })
-        .then((res) => {
-          if (res.ok) {
+      sendTeamLocation(fix)
+        .then((ok) => {
+          if (ok) {
             setState("sharing");
             setSentAt(new Date().toISOString());
           } else retryNextFix();
         })
         .catch(retryNextFix);
     };
-    const id = navigator.geolocation.watchPosition(send, (err) => setState(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"), {
+    if (native) {
+      let stop: () => void = () => {};
+      void startNativeTracking(send, (code) => alive && setState(code), {
+        title: "Sharing your team's location",
+        message: "The person you are rescuing sees you coming until the mission ends.",
+      }).then(
+        (s) => {
+          if (alive) stop = s;
+          else s();
+        },
+        () => alive && setState("unavailable"),
+      );
+      // Standing still gives no new fix: repeat the last one.
+      const beat = setInterval(() => latest && send(latest), HEARTBEAT_MS);
+      return () => {
+        alive = false;
+        stop();
+        clearInterval(beat);
+      };
+    }
+    const onPosition = (pos: GeolocationPosition) => send(pos.coords);
+    const id = navigator.geolocation.watchPosition(onPosition, (err) => setState(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable"), {
       enableHighAccuracy: true,
       maximumAge: 10_000,
       timeout: 30_000,
     });
     // Heartbeat: re-read the position even when the watch stays quiet.
-    const beat = setInterval(() => navigator.geolocation.getCurrentPosition(send, () => undefined, { maximumAge: 30_000, timeout: 20_000 }), HEARTBEAT_MS);
+    const beat = setInterval(() => navigator.geolocation.getCurrentPosition(onPosition, () => undefined, { maximumAge: 30_000, timeout: 20_000 }), HEARTBEAT_MS);
     return () => {
       navigator.geolocation.clearWatch(id);
       clearInterval(beat);

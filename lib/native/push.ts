@@ -37,18 +37,36 @@ export async function requestTestAlarm(): Promise<"ok" | "unavailable" | "failed
 const FirebaseMessaging = registerPlugin<FirebaseMessagingPlugin>("FirebaseMessaging");
 
 /** Remembers this install's FCM token and links it to the server's push list. */
-function saveToken(token: string) {
-  if (!token) return;
+async function saveToken(token: string): Promise<boolean> {
+  if (!token) return false;
   try {
     localStorage.setItem(TOKEN_KEY, token);
   } catch {
     // Storage unavailable: the test button stays hidden.
   }
-  void fetch("/api/push/subscribe", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ fcmToken: token }),
-  }).catch(() => undefined);
+  try {
+    const res = await fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fcmToken: token }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Links this install to the current session (which may start with an SOS). False without permission. */
+export async function linkNativePush(): Promise<boolean> {
+  await registerNativePush();
+  const token = nativePushToken();
+  return token ? saveToken(token) : false;
+}
+
+/** News about the person's own SOS is shown by the page (SosUpdateToasts), not as a flood alert. */
+function announce(data: unknown) {
+  const { alertId, kind } = (data ?? {}) as { alertId?: string; kind?: string };
+  if (kind !== "sos") emitPushedAlert(alertId ?? null);
 }
 
 function openFromNotification(data: unknown) {
@@ -66,13 +84,10 @@ async function registerAndroid() {
   if (perm.receive === "prompt" || perm.receive === "prompt-with-rationale") perm = await PushNotifications.requestPermissions();
   if (perm.receive !== "granted") return;
 
-  await PushNotifications.addListener("registration", ({ value }) => saveToken(value));
+  await PushNotifications.addListener("registration", ({ value }) => void saveToken(value));
   await PushNotifications.addListener("registrationError", (err) => console.warn("[push] native registration failed", err.error));
   // App open: the in-app siren takes over (fetches the alert and rings).
-  await PushNotifications.addListener("pushNotificationReceived", (n) => {
-    const data = (n.data ?? {}) as { alertId?: string };
-    emitPushedAlert(data.alertId ?? null);
-  });
+  await PushNotifications.addListener("pushNotificationReceived", (n) => announce(n.data));
   // Tapped on the lock screen / shade: open that alert.
   await PushNotifications.addListener("pushNotificationActionPerformed", ({ notification }) => openFromNotification(notification.data));
   await PushNotifications.register();
@@ -89,15 +104,12 @@ async function registerIos() {
   if (perm.receive !== "granted") return;
 
   // The FCM token can arrive after the APNs token, so listen as well as ask.
-  await FirebaseMessaging.addListener("tokenReceived", ({ token }) => saveToken(token));
-  await FirebaseMessaging.addListener("notificationReceived", ({ notification }) => {
-    const data = (notification.data ?? {}) as { alertId?: string };
-    emitPushedAlert(data.alertId ?? null);
-  });
+  await FirebaseMessaging.addListener("tokenReceived", ({ token }) => void saveToken(token));
+  await FirebaseMessaging.addListener("notificationReceived", ({ notification }) => announce(notification.data));
   await FirebaseMessaging.addListener("notificationActionPerformed", ({ notification }) => openFromNotification(notification.data));
   try {
     const { token } = await FirebaseMessaging.getToken();
-    saveToken(token);
+    await saveToken(token);
   } catch (error) {
     // Usually "APNs token not set yet": tokenReceived delivers it shortly.
     console.warn("[push] FCM token not ready yet", error);

@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { syncHydromet } from "@/lib/hydromet/sync";
 import { importReferenceData } from "@/lib/services/reference-data";
 import { sendAlertPush } from "@/lib/services/push";
+import { sendSosUpdate } from "@/lib/services/sos-updates";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { parseShelterCsv } from "@/lib/utilities/shelter-csv";
 import { authorize } from "@/lib/auth/session";
@@ -40,8 +41,11 @@ export async function acknowledgeSos(sosId: string): Promise<OpsResult> {
   if (!id.success) return { ok: false, error: "Unknown incident." };
   const ctx = await staffClient();
   if (!ctx) return DENIED;
+  // Opening an SOS again changes nothing, so it is not news to the sender.
+  const { data: before } = await ctx.supabase.from("sos_requests").select("status").eq("id", id.data).maybeSingle();
   const { error } = await ctx.supabase.rpc("acknowledge_sos", { p_sos_id: id.data });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
+  if (before?.status === "received") after(() => sendSosUpdate(id.data));
   return { ok: true };
 }
 
@@ -63,6 +67,7 @@ export async function assignRescueTeam(input: {
     p_expected_team_id: parsed.data.expectedTeamId as string,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
+  after(() => sendSosUpdate(parsed.data.sosId));
   revalidatePath("/dashboard", "layout");
   return { ok: true, message: "Rescue team assigned." };
 }
@@ -96,6 +101,7 @@ export async function resolveSos(sosId: string, note?: string): Promise<OpsResul
     p_note: (typeof note === "string" && note.trim().slice(0, 300)) || undefined,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
+  after(() => sendSosUpdate(id.data));
   return { ok: true, message: "Incident marked resolved." };
 }
 
@@ -240,12 +246,13 @@ export async function recordTeamUpdate(input: { assignmentId: string; status: As
   const ctx = await staffClient();
   if (!ctx) return DENIED;
   const label = ASSIGNMENT_STATUS_LABEL[parsed.data.status];
-  const { error } = await ctx.supabase.rpc("update_assignment_status", {
+  const { data: assignment, error } = await ctx.supabase.rpc("update_assignment_status", {
     p_assignment_id: parsed.data.assignmentId,
     p_status: parsed.data.status,
     p_note: `${label} — reported by the team (radio/phone), recorded by the control centre`,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
+  if (assignment) after(() => sendSosUpdate(assignment.sos_id));
   revalidatePath("/dashboard");
   return { ok: true, message: `Recorded: ${label}` };
 }

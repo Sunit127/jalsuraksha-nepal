@@ -21,6 +21,9 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
 
     private static let enabledKey = "floodwatch.enabled"
     private static let seenKey = "floodwatch.seen"
+    /// {"ref", "token"} of the open SOS this phone follows, and the news already told.
+    private static let sosKey = "floodwatch.sos"
+    private static let sosSeenKey = "floodwatch.sosSeen"
     private static let pollSeconds = 10
     /// Without a successful check for this long, the person is told.
     private static let stalledSeconds: TimeInterval = 30 * 60
@@ -37,6 +40,14 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
         let rank: Int
     }
 
+    private struct SosUpdate: Decodable {
+        let key: String
+        let step: String
+        let title: String?
+        let body: String?
+        let closed: Bool
+    }
+
     private let location = CLLocationManager()
     private let defaults = UserDefaults.standard
     private let session: URLSession = {
@@ -47,6 +58,7 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
     }()
     private var timer: DispatchSourceTimer?
     private var checking = false
+    private var checkingSos = false
     private var lastCheck: Date?
     private var stalledScheduledAt: Date?
     private var player: AVAudioPlayer?
@@ -60,6 +72,9 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
 
     var isEnabled: Bool { defaults.bool(forKey: Self.enabledKey) }
     var isRunning: Bool { timer != nil }
+    private var sos: [String: String]? { defaults.dictionary(forKey: Self.sosKey) as? [String: String] }
+    /// Also runs without the flood alarm while the person's own SOS is open.
+    private var isNeeded: Bool { isEnabled || sos != nil }
     var lastCheckAt: Date? { lastCheck }
     var locationStatus: CLAuthorizationStatus { location.authorizationStatus }
 
@@ -99,9 +114,22 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
 
     /// Asks for the permissions it needs, then starts. Calls back when settled.
     func enable(completion: @escaping () -> Void) {
+        start(set: { self.defaults.set(true, forKey: Self.enabledKey) }, completion: completion)
+    }
+
+    /// Tells the person about their own SOS (team assigned, on the way, arrived, …) until it is closed.
+    func trackSos(ref: String, token: String, completion: @escaping () -> Void) {
+        start(
+            set: {
+                if self.sos?["ref"] != ref { self.defaults.removeObject(forKey: Self.sosSeenKey) }
+                self.defaults.set(["ref": ref, "token": token], forKey: Self.sosKey)
+            }, completion: completion)
+    }
+
+    private func start(set: @escaping () -> Void, completion: @escaping () -> Void) {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
             DispatchQueue.main.async {
-                self.defaults.set(true, forKey: Self.enabledKey)
+                set()
                 if self.locationStatus == .notDetermined {
                     self.onPermission = {
                         self.resume()
@@ -119,15 +147,17 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
     func disable() {
         defaults.set(false, forKey: Self.enabledKey)
         defaults.removeObject(forKey: Self.seenKey)
-        stopRunning()
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.stalledId])
+        stalledScheduledAt = nil
+        if !isNeeded { stopRunning() }
         stopSiren()
     }
 
     /// Starts again if the person had it on: at launch, on opening the app, and
     /// when iOS relaunches the app in the background after the phone moved.
     func resume() {
-        log("resume enabled=\(isEnabled) location=\(locationStatus.rawValue) running=\(isRunning)")
-        guard isEnabled, locationAllowed else {
+        log("resume enabled=\(isEnabled) sos=\(sos != nil) location=\(locationStatus.rawValue) running=\(isRunning)")
+        guard isNeeded, locationAllowed else {
             stopRunning()
             return
         }
@@ -139,7 +169,11 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
         guard timer == nil else { return }
         let source = DispatchSource.makeTimerSource(queue: .main)
         source.schedule(deadline: .now(), repeating: .seconds(Self.pollSeconds), leeway: .seconds(2))
-        source.setEventHandler { [weak self] in self?.check() }
+        source.setEventHandler { [weak self] in
+            guard let self else { return }
+            if self.isEnabled { self.check() }
+            self.checkSos()
+        }
         source.resume()
         timer = source
     }
@@ -155,8 +189,17 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
 
     /// The person swiped the app away: iOS allows no more background work.
     func appWillTerminate() {
-        guard isEnabled, isRunning else { return }
+        guard isNeeded, isRunning else { return }
         log("terminated by iOS or the person")
+        if sos != nil {
+            notify(
+                id: "sos-closed",
+                title: "No more news about your SOS · SOS को जानकारी रोकियो",
+                body: "JalSuraksha was closed completely. Your SOS is still open. Open the app again to see your rescue team. एप फेरि खोल्नुहोस्।",
+                sound: .default,
+                after: 1)
+        }
+        guard isEnabled else { return }
         notify(
             id: Self.stalledId,
             title: "Flood alarm is OFF · बाढी अलार्म बन्द छ",
@@ -167,15 +210,62 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
 
     // MARK: Checking for alerts
 
-    private static let feedURL: URL? = {
+    private static let feedURL = siteURL("/api/public/alerts")
+    private static let sosURL = siteURL("/api/sos/updates")
+
+    private static func siteURL(_ path: String) -> URL? {
         // The site this build loads (capacitor.config.json).
         guard let file = Bundle.main.url(forResource: "capacitor.config", withExtension: "json"),
               let data = try? Data(contentsOf: file),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let site = (json["server"] as? [String: Any])?["url"] as? String
         else { return nil }
-        return URL(string: "/api/public/alerts", relativeTo: URL(string: site))
-    }()
+        return URL(string: path, relativeTo: URL(string: site))
+    }
+
+    private func checkSos() {
+        guard !checkingSos, let sos, let url = Self.sosURL else { return }
+        checkingSos = true
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONEncoder().encode(sos)
+        session.dataTask(with: request) { data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let update = status == 200 ? data.flatMap { try? JSONDecoder().decode(SosUpdate.self, from: $0) } : nil
+            DispatchQueue.main.async {
+                self.checkingSos = false
+                // Another SOS was sent meanwhile: this answer is about the old one.
+                guard self.sos == sos else { return }
+                if let update {
+                    self.handleSos(update)
+                } else {
+                    self.log("sos check failed status=\(status) \(error?.localizedDescription ?? "")")
+                    if status == 404 { self.stopTrackingSos() }
+                }
+            }
+        }.resume()
+    }
+
+    private func handleSos(_ update: SosUpdate) {
+        let seen = defaults.stringArray(forKey: Self.sosSeenKey)
+        if seen?.contains(update.key) != true {
+            log("sos \(update.step) first=\(seen == nil)")
+            defaults.set(Array(((seen ?? []) + [update.key]).suffix(40)), forKey: Self.sosSeenKey)
+            // The first answer is what the page already shows; with the app open the page tells.
+            if seen != nil, UIApplication.shared.applicationState != .active, let title = update.title {
+                notify(id: "sos-update", title: title, body: update.body ?? "", sound: .default)
+            }
+        }
+        if update.closed { stopTrackingSos() }
+    }
+
+    private func stopTrackingSos() {
+        log("sos closed")
+        defaults.removeObject(forKey: Self.sosKey)
+        defaults.removeObject(forKey: Self.sosSeenKey)
+        if !isNeeded { stopRunning() }
+    }
 
     private func check() {
         guard !checking, let url = Self.feedURL else { return }
@@ -333,7 +423,7 @@ final class FloodWatch: NSObject, CLLocationManagerDelegate {
         if let done = onPermission {
             onPermission = nil
             done()
-        } else if isEnabled {
+        } else if isNeeded {
             resume()
         }
     }
@@ -352,7 +442,8 @@ class FloodWatchPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "enable", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disable", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "test", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "test", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "trackSos", returnType: CAPPluginReturnPromise)
     ]
 
     override func load() {
@@ -372,9 +463,14 @@ class FloodWatchPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    @objc func trackSos(_ call: CAPPluginCall) {
+        guard let ref = call.getString("ref"), let token = call.getString("token") else { return call.reject("ref and token are required") }
+        DispatchQueue.main.async { FloodWatch.shared.trackSos(ref: ref, token: token) { self.resolveStatus(call) } }
+    }
+
     @objc func test(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            guard FloodWatch.shared.isRunning else { return call.reject("Flood watch is off") }
+            guard FloodWatch.shared.isEnabled, FloodWatch.shared.isRunning else { return call.reject("Flood watch is off") }
             FloodWatch.shared.test(after: 15)
             call.resolve()
         }

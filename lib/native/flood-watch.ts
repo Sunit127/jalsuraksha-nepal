@@ -21,6 +21,8 @@ type FloodWatchPlugin = {
   enable(): Promise<FloodWatchStatus>;
   disable(): Promise<FloodWatchStatus>;
   test(): Promise<void>;
+  /** Asks for news about this SOS in the background until it is closed. */
+  trackSos(options: { ref: string; token: string }): Promise<FloodWatchStatus>;
   addListener(event: "alert", listener: (event: { alertId: string }) => void): Promise<PluginListenerHandle>;
 };
 
@@ -63,6 +65,17 @@ export async function testFloodWatch(): Promise<"ok" | "unavailable"> {
     await FloodWatch.test();
     return "ok";
   } catch {
+    return "unavailable";
+  }
+}
+
+/** News about the person's own SOS with the app in the background or the phone locked. */
+export async function trackSosInBackground(ref: string, token: string): Promise<"on" | "blocked" | "unavailable"> {
+  try {
+    const status = await FloodWatch.trackSos({ ref, token });
+    return status.running && status.notifications ? "on" : "blocked";
+  } catch {
+    // An app version from before this existed.
     return "unavailable";
   }
 }

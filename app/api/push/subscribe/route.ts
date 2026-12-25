@@ -34,7 +34,8 @@ export async function POST(request: NextRequest) {
       .upsert(
         {
           ...row,
-          user_id: session.userId && !session.isAnonymous ? session.userId : null,
+          // Guests too: their (anonymous) session owns their SOS, so news about it reaches this device.
+          user_id: session.userId,
         },
         { onConflict: "endpoint" },
       );

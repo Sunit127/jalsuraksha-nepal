@@ -37,11 +37,15 @@ export type NativeFix = { latitude: number; longitude: number; accuracy: number;
 export async function startNativeTracking(
   onFix: (fix: NativeFix) => void,
   onError: (code: "denied" | "unavailable") => void,
+  notice = {
+    title: "Sharing your location with rescuers",
+    message: "JalSuraksha keeps sending your position while your SOS is open.",
+  },
 ): Promise<() => void> {
   const id = await BackgroundGeolocation.addWatcher(
     {
-      backgroundTitle: "Sharing your location with rescuers",
-      backgroundMessage: "JalSuraksha keeps sending your position while your SOS is open.",
+      backgroundTitle: notice.title,
+      backgroundMessage: notice.message,
       requestPermissions: true,
       stale: false,
       distanceFilter: 10,
@@ -75,11 +79,11 @@ export function openNativeSettings() {
  * POST from native code: WebView requests are throttled after a few minutes
  * in the background, native ones are not. Returns the HTTP status (0 = no network).
  */
-export async function nativePostJson(path: string, body: unknown): Promise<number> {
+export async function nativePostJson(path: string, body: unknown, headers: Record<string, string> = {}): Promise<number> {
   try {
     const res = await CapacitorHttp.post({
       url: new URL(path, window.location.origin).href,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...headers },
       data: body,
     });
     return res.status;

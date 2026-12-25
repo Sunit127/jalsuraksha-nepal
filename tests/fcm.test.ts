@@ -48,6 +48,14 @@ describe("fcmMessage", () => {
     expect(m.message.data).toEqual({ alertId: "a1", url: "/citizen/alerts?alert=a1", urgent: "1" });
   });
 
+  it("sends news about someone's own SOS with a normal sound, not the siren", () => {
+    const m = fcmMessage("tok", { title: "On the way", body: "b", tag: "sos:SOS-NEP-1000", url: "/x", urgent: false, alertId: "", kind: "sos" }, 600).message;
+    expect(m.android.notification).toMatchObject({ channel_id: "sos-updates", default_sound: true });
+    expect(m.android.notification).not.toHaveProperty("sound");
+    expect(m.data).toMatchObject({ kind: "sos", tag: "sos:SOS-NEP-1000", urgent: "0" });
+    expect(m.apns.payload.aps).toMatchObject({ sound: "default", "interruption-level": "time-sensitive" });
+  });
+
   it("plays the bundled siren on iPhones for urgent alerts, time-sensitive, expiring with the alert", () => {
     const now = 1_800_000_000_000;
     const urgent = fcmMessage("tok", { title: "DANGER", body: "Move", tag: "alert:a1", url: "/x", urgent: true, alertId: "a1" }, 600, now);
