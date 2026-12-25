@@ -11,6 +11,7 @@ vi.mock("@capacitor/core", () => ({
   },
   CapacitorHttp: {},
   registerPlugin: () => ({
+    addListener: async (_: string, listener: (e: { alertId: string }) => void) => listener({ alertId: "a1" }),
     status: async () => on,
     test: async () => {
       if (native.testFails) throw new Error("off");
@@ -18,7 +19,8 @@ vi.mock("@capacitor/core", () => ({
   }),
 }));
 
-import { floodWatchReady, floodWatchStatus, testFloodWatch } from "@/lib/native/flood-watch";
+import { floodWatchReady, floodWatchStatus, listenToFloodWatch, testFloodWatch } from "@/lib/native/flood-watch";
+import { PUSHED_ALERT_MESSAGE } from "@/lib/utilities/push-alerts";
 
 const userAgent = (value: string) => vi.stubGlobal("navigator", { userAgent: value });
 
@@ -46,6 +48,15 @@ describe("flood watch", () => {
   it("is ready only when on, running and allowed to notify", () => {
     expect(floodWatchReady(on)).toBe(true);
     for (const off of ["enabled", "running", "notifications"]) expect(floodWatchReady({ ...on, [off]: false })).toBe(false);
+  });
+
+  it("passes alerts found while the app is open to the page", () => {
+    const target = new EventTarget();
+    const heard: string[] = [];
+    target.addEventListener(PUSHED_ALERT_MESSAGE, (e) => heard.push((e as CustomEvent<string>).detail));
+    vi.stubGlobal("window", target);
+    listenToFloodWatch();
+    expect(heard).toEqual(["a1"]);
   });
 
   it("reports a test that could not start", async () => {

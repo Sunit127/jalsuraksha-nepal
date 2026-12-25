@@ -6,7 +6,7 @@ import type { Database } from "@/types/database.types";
 
 /**
  * Active alerts for the iPhone app's background flood watch
- * (ios/App/App/FloodWatch.swift), which asks every 20 seconds. Same alerts and
+ * (ios/App/App/FloodWatch.swift), which asks every 10 seconds. Same alerts and
  * texts as the push notifications. Reads as an anonymous visitor (RLS applies).
  *
  * A failure must be an error status, never an empty list: the phone would take
@@ -37,7 +37,7 @@ export async function GET() {
     return NextResponse.json(
       { alerts: alerts.data.filter((a) => shouldPushAlert(a, dataMode)).map(alertFeedItem) },
       // One database read serves every phone asking within these seconds.
-      { headers: { "Cache-Control": "public, max-age=0, s-maxage=10" } },
+      { headers: { "Cache-Control": "public, max-age=0, s-maxage=5" } },
     );
   } catch (error) {
     console.error("[api/public/alerts] read failed", error);

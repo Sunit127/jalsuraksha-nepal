@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { listenToFloodWatch } from "@/lib/native/flood-watch";
 import { registerNativePush } from "@/lib/native/push";
 import { refreshPushSubscription } from "@/lib/utilities/push-alerts";
 
@@ -37,6 +38,8 @@ export function ServiceWorkerRegistration() {
   // Android app: native push (siren with the phone locked). No-op in browsers.
   useEffect(() => {
     void registerNativePush();
+    // iPhone app without Apple push.
+    listenToFloodWatch();
   }, []);
 
   useEffect(() => {
