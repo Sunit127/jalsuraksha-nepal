@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { autoDispatch } from "@/lib/services/dispatch";
 import { createSosRequest } from "@/lib/services/sos-intake";
 import { SMS_HELP, parseSosSms } from "@/lib/services/sms";
 import { latitudeSchema, longitudeSchema, nepalPhoneSchema, sosFormSchema } from "@/lib/validation/schemas";
@@ -77,6 +78,7 @@ export async function POST(request: NextRequest) {
       { status: 500 },
     );
   }
+  if (!result.duplicate) after(autoDispatch);
   return NextResponse.json({
     reference: result.reference,
     reply: `JalSuraksha: ${result.reference} received${result.duplicate ? " (already active)" : ""}. Stay safe, move higher if water rises. In danger call 100.`,

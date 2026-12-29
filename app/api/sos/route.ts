@@ -1,5 +1,6 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { getSessionContext } from "@/lib/auth/session";
+import { autoDispatch } from "@/lib/services/dispatch";
 import { createSosRequest } from "@/lib/services/sos-intake";
 import { clientIp, rateLimit } from "@/lib/utilities/rate-limit";
 import { firstIssue, sosFormSchema } from "@/lib/validation/schemas";
@@ -40,6 +41,7 @@ export async function POST(request: NextRequest) {
   try {
     const result = await createSosRequest(parsed.data, { userId: session.userId, source: "app" });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 500 });
+    if (!result.duplicate) after(autoDispatch);
     return NextResponse.json(result, { status: result.duplicate ? 200 : 201 });
   } catch (error) {
     console.error("[api/sos] failed", error);

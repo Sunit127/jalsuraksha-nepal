@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { syncHydromet } from "@/lib/hydromet/sync";
 import { importReferenceData } from "@/lib/services/reference-data";
+import { autoDispatch } from "@/lib/services/dispatch";
 import { sendAlertPush } from "@/lib/services/push";
 import { sendMissionEndedPush, sendMissionPush } from "@/lib/services/missions";
 import { sendSosUpdate } from "@/lib/services/sos-updates";
@@ -68,7 +69,7 @@ export async function assignRescueTeam(input: {
     p_expected_team_id: parsed.data.expectedTeamId as string,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
-  after(() => Promise.all([sendSosUpdate(parsed.data.sosId), sendMissionPush(parsed.data.sosId), sendMissionEndedPush(parsed.data.sosId)]));
+  after(() => Promise.all([sendSosUpdate(parsed.data.sosId), sendMissionPush(parsed.data.sosId), sendMissionEndedPush(parsed.data.sosId)]).then(autoDispatch));
   revalidatePath("/dashboard", "layout");
   return { ok: true, message: "Rescue team assigned." };
 }
@@ -102,7 +103,7 @@ export async function resolveSos(sosId: string, note?: string): Promise<OpsResul
     p_note: (typeof note === "string" && note.trim().slice(0, 300)) || undefined,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
-  after(() => Promise.all([sendSosUpdate(id.data), sendMissionEndedPush(id.data)]));
+  after(() => Promise.all([sendSosUpdate(id.data), sendMissionEndedPush(id.data)]).then(autoDispatch));
   return { ok: true, message: "Incident marked resolved." };
 }
 
@@ -206,6 +207,7 @@ export async function setTeamStatus(teamId: string, status: "available" | "offli
   }
   const { error } = await ctx.supabase.from("rescue_teams").update({ status }).eq("id", id.data);
   if (error) return { ok: false, error: "Could not update the team." };
+  if (status === "available") after(autoDispatch);
   return { ok: true, message: `Team marked ${status}.` };
 }
 
@@ -255,7 +257,7 @@ export async function recordTeamUpdate(input: { assignmentId: string; status: As
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
   if (assignment) {
     const ended = assignment.status === "cancelled" || assignment.status === "completed";
-    after(() => Promise.all([sendSosUpdate(assignment.sos_id), ended && sendMissionEndedPush(assignment.sos_id)]));
+    after(() => Promise.all([sendSosUpdate(assignment.sos_id), ended && sendMissionEndedPush(assignment.sos_id)]).then(autoDispatch));
   }
   revalidatePath("/dashboard");
   return { ok: true, message: `Recorded: ${label}` };
@@ -280,6 +282,25 @@ export async function setDataMode(mode: "live" | "simulation"): Promise<OpsResul
     ok: true,
     message: mode === "live" ? "Live DHM data is now driving risk levels." : "Simulation mode on — every screen shows a SIMULATION banner.",
   };
+}
+
+/** Lets the system assign teams by itself, or leaves it to operators. */
+export async function setAutoDispatch(on: boolean): Promise<OpsResult> {
+  if (typeof on !== "boolean") return { ok: false, error: "Invalid request." };
+  const ctx = await staffClient();
+  if (!ctx) return DENIED;
+  const { data, error } = await ctx.supabase
+    .from("app_settings")
+    .update({ value: on, updated_by: ctx.session.userId })
+    .eq("key", "auto_dispatch")
+    .select("key");
+  if (error || !data.length) {
+    console.error("[ops] auto dispatch switch failed", error?.message);
+    return { ok: false, error: "Could not change automatic dispatch." };
+  }
+  if (on) after(autoDispatch);
+  revalidatePath("/dashboard", "layout");
+  return { ok: true, message: on ? "Automatic dispatch is on." : "Automatic dispatch is off. Assign teams yourself." };
 }
 
 /** Fetches the latest DHM gauges and rain stations now. */

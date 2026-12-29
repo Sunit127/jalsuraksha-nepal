@@ -113,6 +113,7 @@ through Supabase Realtime.
 - KPIs: active SOS, critical incidents, teams available, people assisted, active shelters, open hazards
 - Large live map and a queue you can filter (critical / high / unassigned / assigned / completed) and sort (priority / time / location)
 - Incident detail: vulnerability, priority factors, contact, photo, incident log. Opening an incident acknowledges it automatically
+- Automatic dispatch, with an on/off switch: each new SOS gets the nearest available team that has a rescuer signed up, and the next team if nobody accepts in 5 minutes. The dashboard says when an SOS still needs an operator
 - Assign rescue team (sorted by availability and distance), change priority (with a logged reason), mark resolved
 - Shelter occupancy and supplies, hazard review (verify/resolve/reject), team roster, alert publishing
 - Analytics: SOS per hour by priority, shelter occupancy, median dispatch → arrival time
@@ -261,6 +262,7 @@ Migrations in `supabase/migrations/`:
 | `…08_no_self_confirmation.sql` | reporters cannot confirm their own hazard report |
 | `…09_citizen_updates.sql` | family safety changes stream live to staff; missions closed by a citizen marking safe are labelled for the rescue team |
 | `…10_real_data.sql` | live DHM stations/readings, data mode setting, gauge-linked alerts, facilities, ward boundaries, shelter verification/provenance |
+| `20261229000016_auto_dispatch.sql` | automatic dispatch: picks teams, passes on unanswered missions, on/off setting |
 | `…11_team_locations.sql` | live rescue team positions, visible only to staff, the team and the citizen it is rescuing |
 
 Useful commands:
@@ -328,7 +330,7 @@ service worker (offline mode) is only registered in production builds
 
 Test coverage:
 - **Unit (Vitest, 132 tests):** flood risk engine, SOS priority engine, routing (including the demo re-route), Valhalla routing (polyline decoding, hazard exclusion, blocked baseline), live DHM readings (freshness, station selection, stale "above danger" handling, gauge alerts), reference-data import (de-duplication, ward ring assembly), incident state machines, role authorization, input validation, upload magic bytes, SMS parser and delivery, ops metrics, OTP error mapping.
-- **Database (pgTAP, 50 tests):** team-position privacy, data-mode and live-reading write protection, facilities admin-only, closed-until-capacity shelters, RLS isolation between citizens, anonymous/guest-session limits, role-escalation guard, workflow authorization and transitions, no double-booking of teams, dispatch conflicts between operators, no self-confirmation of hazards, visibility broadcast triggers.
+- **Database (pgTAP, 85 tests):** automatic dispatch rules, team-position privacy, data-mode and live-reading write protection, facilities admin-only, closed-until-capacity shelters, RLS isolation between citizens, anonymous/guest-session limits, role-escalation guard, workflow authorization and transitions, no double-booking of teams, dispatch conflicts between operators, no self-confirmation of hazards, visibility broadcast triggers.
 - **End to end (scripted with Playwright during development, not committed):** the full 14-step scenario across three browsers; phone OTP; GPS denied + no anonymous auth; operator connection drop and recovery. An axe WCAG 2 A/AA audit passes on all 18 screens, with no horizontal overflow at 360 px.
 
 ## Google sign-in
@@ -446,7 +448,7 @@ as you go (steps 1–3 are just screens to show).
 6. SOS gets **CRITICAL** (score 71, every factor shown).
 7. The operations centre receives it instantly (toast + NEW card).
 8. The operator opens the incident, which acknowledges it automatically.
-9. The operator assigns **Rescue Team R-03**.
+9. The operator assigns **Rescue Team R-03**. (Switch **Automatic dispatch** off first to show this step by hand; when on, the nearest team is sent by itself.)
 10. The rescue console receives the mission.
 11. The rescue team taps **Accept Mission → En Route**.
 12. The citizen sees **"Rescue Team R-03 dispatched"**.

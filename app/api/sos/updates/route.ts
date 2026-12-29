@@ -1,4 +1,5 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
+import { autoDispatchCheck } from "@/lib/services/dispatch";
 import { sosUpdateForToken } from "@/lib/services/sos-updates";
 import { clientIp, rateLimit } from "@/lib/utilities/rate-limit";
 import { sosTrackQuerySchema } from "@/lib/validation/schemas";
@@ -17,6 +18,7 @@ export async function POST(request: NextRequest) {
   try {
     const update = await sosUpdateForToken(parsed.data.ref, parsed.data.token);
     if (!update) return NextResponse.json({ error: "SOS not found." }, { status: 404 });
+    if (!update.closed) after(autoDispatchCheck);
     return NextResponse.json(update, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[api/sos/updates] failed", error);

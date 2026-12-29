@@ -73,6 +73,15 @@ export function sortIncidents<T extends IncidentLike>(list: T[], sort: IncidentS
   return copy;
 }
 
+/** Automatic dispatch takes seconds, so an SOS without a team after this long needs an operator. */
+const DISPATCH_GRACE_MS = 60_000;
+
+export function waitingForTeam<T extends IncidentLike & { is_demo: boolean }>(sos: T[], now: number): T[] {
+  return sos.filter(
+    (s) => !s.is_demo && matchesFilter(s, "unassigned") && now - new Date(s.created_at).getTime() > DISPATCH_GRACE_MS,
+  );
+}
+
 export type Kpis = {
   activeSos: number;
   critical: number;

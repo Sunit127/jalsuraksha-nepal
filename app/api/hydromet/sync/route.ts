@@ -1,5 +1,5 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { cronAuthorized } from "@/lib/auth/cron";
 import { authorize } from "@/lib/auth/session";
 import { syncHydromet } from "@/lib/hydromet/sync";
 
@@ -10,15 +10,6 @@ import { syncHydromet } from "@/lib/hydromet/sync";
  * when data is older than 10 minutes, so a scheduler is optional.
  */
 export const maxDuration = 60;
-
-function cronAuthorized(request: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET;
-  const header = request.headers.get("authorization") ?? "";
-  if (!secret || !header.startsWith("Bearer ")) return false;
-  const a = Buffer.from(secret);
-  const b = Buffer.from(header.slice(7));
-  return a.length === b.length && timingSafeEqual(a, b);
-}
 
 async function handle(request: NextRequest) {
   if (!cronAuthorized(request)) {

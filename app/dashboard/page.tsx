@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AnalyticsPanel } from "@/components/dashboard/analytics-panel";
+import { AutoDispatchCard } from "@/components/dashboard/auto-dispatch-card";
 import { FamilySafetyPanel } from "@/components/dashboard/family-safety-panel";
 import { IncidentQueue } from "@/components/dashboard/incident-queue";
 import { KpiCards } from "@/components/dashboard/kpi-cards";
@@ -35,6 +36,8 @@ export default function OperationsPage() {
           </p>
         </div>
       </div>
+
+      <AutoDispatchCard />
 
       <KpiCards />
 

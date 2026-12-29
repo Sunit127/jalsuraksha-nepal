@@ -31,6 +31,7 @@ type OpsData = {
   hospitals: Hospital[];
   stations: HydrometStation[];
   dataMode: DataMode;
+  autoDispatch: boolean | null;
   hydrometSync: OpsSnapshot["hydrometSync"];
   /** Clock that ticks every 30 s (for freshness checks). */
   now: number;
@@ -252,6 +253,7 @@ export function OpsDataProvider({ initial, children }: { initial: OpsSnapshot; c
       hospitals: initial.hospitals,
       stations: initial.stations,
       dataMode: initial.dataMode,
+      autoDispatch: initial.autoDispatch,
       hydrometSync: initial.hydrometSync,
       now,
       snapshotOk: initial.ok,
@@ -271,7 +273,7 @@ export function OpsDataProvider({ initial, children }: { initial: OpsSnapshot; c
       unreadUpdates: updates.filter((u) => new Date(u.at).getTime() > readAt).length,
       markUpdatesRead,
     };
-  }, [sos, teams, assignments, shelters.rows, hazards.rows, alerts.rows, citizens.rows, teamLocations.rows, now, initial.zones, initial.ok, initial.fetchedAt, initial.hospitals, initial.stations, initial.dataMode, initial.hydrometSync, newIds, updates, readAt, markUpdatesRead]);
+  }, [sos, teams, assignments, shelters.rows, hazards.rows, alerts.rows, citizens.rows, teamLocations.rows, now, initial.zones, initial.ok, initial.fetchedAt, initial.hospitals, initial.stations, initial.dataMode, initial.autoDispatch, initial.hydrometSync, newIds, updates, readAt, markUpdatesRead]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

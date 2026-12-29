@@ -44,6 +44,8 @@ export type OpsSnapshot = {
   hospitals: Hospital[];
   stations: HydrometStation[];
   dataMode: DataMode;
+  /** null when this database does not have automatic dispatch yet. */
+  autoDispatch: boolean | null;
   hydrometSync: FeedSummary | null;
   teamLocations: Database["public"]["Tables"]["team_locations"]["Row"][];
   fetchedAt: string;
@@ -62,6 +64,7 @@ const EMPTY_OPS = (): OpsSnapshot => ({
   hospitals: [],
   stations: [],
   dataMode: "live",
+  autoDispatch: null,
   hydrometSync: null,
   teamLocations: [],
   fetchedAt: new Date().toISOString(),
@@ -119,7 +122,7 @@ async function loadOpsSnapshot(): Promise<OpsSnapshot> {
       .order("safety_updated_at", { ascending: false, nullsFirst: false })
       .limit(300),
     supabase.from("hydromet_stations").select("*").order("name"),
-    supabase.from("app_settings").select("key, value").in("key", ["data_mode", "hydromet_last_sync"]),
+    supabase.from("app_settings").select("key, value").in("key", ["data_mode", "hydromet_last_sync", "auto_dispatch"]),
     supabase.from("facilities").select("id, name, latitude, longitude, phone").eq("kind", "hospital").order("name"),
     supabase.from("team_locations").select("*"),
   ]);
@@ -129,6 +132,7 @@ async function loadOpsSnapshot(): Promise<OpsSnapshot> {
   if (error) console.error("[ops] snapshot failed", error.message);
 
   const dataMode: DataMode = settings.data?.find((r) => r.key === "data_mode")?.value === "simulation" ? "simulation" : "live";
+  const auto = settings.data?.find((r) => r.key === "auto_dispatch")?.value;
   const sync = settings.data?.find((r) => r.key === "hydromet_last_sync")?.value as OpsSnapshot["hydrometSync"] | undefined;
 
   return {
@@ -143,6 +147,7 @@ async function loadOpsSnapshot(): Promise<OpsSnapshot> {
     hospitals: (hospitals.data ?? []).map((h) => ({ id: h.id, name: h.name, latitude: h.latitude, longitude: h.longitude, phone: h.phone ?? undefined })),
     stations: stations.data ?? [],
     dataMode,
+    autoDispatch: typeof auto === "boolean" ? auto : null,
     hydrometSync: sync ?? null,
     teamLocations: teamLocations.data ?? [],
     fetchedAt: new Date().toISOString(),
