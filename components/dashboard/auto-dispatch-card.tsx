@@ -40,7 +40,7 @@ export function AutoDispatchCard() {
         </p>
         {stuck > 0 && (
           <p role="alert" className="mt-1 text-xs font-semibold text-danger-ink">
-            {stuck} SOS {stuck === 1 ? "has" : "have"} no team and {stuck === 1 ? "needs" : "need"} you: no available team with a signed-in rescuer is in reach.
+            {stuck} SOS {stuck === 1 ? "has" : "have"} no team and {stuck === 1 ? "needs" : "need"} you. Every team is busy, out of reach, or has no rescuer linked in Users &amp; roles.
           </p>
         )}
       </div>

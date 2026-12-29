@@ -32,6 +32,15 @@ describe("autoDispatch", () => {
     expect(await autoDispatch()).toBe(0);
   });
 
+  it("stays quiet when the database does not have it yet", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    log.mockClear();
+    const { autoDispatch } = await import("@/lib/services/dispatch");
+    rpc.mockResolvedValue({ data: null, error: { code: "PGRST202", message: "not found" } });
+    expect(await autoDispatch()).toBe(0);
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it("does not repeat the regular check for every request", async () => {
     const { autoDispatchCheck } = await import("@/lib/services/dispatch");
     rpc.mockResolvedValue({ data: [], error: null });

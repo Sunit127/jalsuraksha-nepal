@@ -17,6 +17,8 @@ export async function autoDispatch(): Promise<number> {
   try {
     lastCheck = Date.now();
     const { data, error } = await createSupabaseAdminClient().rpc("auto_dispatch_sos");
+    // This database does not have automatic dispatch yet: operators assign teams.
+    if (error?.code === "PGRST202") return 0;
     if (error) throw new Error(error.message);
     await Promise.all(
       data.flatMap((d) => [
