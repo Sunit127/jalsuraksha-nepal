@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { authorize } from "@/lib/auth/session";
+import { autoDispatch } from "@/lib/services/dispatch";
 import { createMissionKey } from "@/lib/services/mission-key";
 import { sendSosUpdate } from "@/lib/services/sos-updates";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -30,7 +31,7 @@ export async function updateMissionStatus(input: {
     p_note: parsed.data.note ?? undefined,
   });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
-  if (assignment) after(() => sendSosUpdate(assignment.sos_id));
+  if (assignment) after(() => sendSosUpdate(assignment.sos_id).then(autoDispatch));
   revalidatePath("/rescue");
   return { ok: true };
 }
@@ -48,6 +49,7 @@ export async function setAvailability(available: boolean): Promise<RescueResult>
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.rpc("set_own_team_availability", { p_available: Boolean(available) });
   if (error) return { ok: false, error: friendlyWorkflowError(error.message) };
+  if (available) after(autoDispatch);
   revalidatePath("/rescue");
   return { ok: true };
 }

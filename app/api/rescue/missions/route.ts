@@ -1,5 +1,6 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { autoDispatchCheck } from "@/lib/services/dispatch";
 import { readMissionKey } from "@/lib/services/mission-key";
 import { newMissionsFor } from "@/lib/services/missions";
 import { clientIp, rateLimit } from "@/lib/utilities/rate-limit";
@@ -16,6 +17,7 @@ export async function POST(request: NextRequest) {
     const missions = userId ? await newMissionsFor(userId) : null;
     // The app stops asking on 403 and tells the person.
     if (!missions) return NextResponse.json({ error: "Not a rescue team member." }, { status: 403 });
+    after(autoDispatchCheck);
     return NextResponse.json({ missions }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[api/rescue/missions] failed", error);

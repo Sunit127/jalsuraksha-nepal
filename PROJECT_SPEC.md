@@ -126,6 +126,7 @@ Next.js on Vercel                                                 │
        ├─ GET  /api/sos/track   token-based status fallback        │
        ├─ POST /api/sos/updates latest news for the sender (token) │
        ├─ POST /api/rescue/missions new missions for a crew (key)  │
+       ├─ POST /api/dispatch/run automatic dispatch (staff/cron)   │
        ├─ GET  /api/health      public ok flag; staff readiness    │
        ├─ POST /api/sos/cancel  guest "I am safe now" (token)      │
        ├─ POST /api/sos/location live caller position (token)     │
@@ -145,6 +146,23 @@ Workflow state changes (assign, status updates, overrides, resolve) run in
 …) that check the caller's role and validate state transitions atomically and
 write `incident_status_history`. The same transition table exists in
 `lib/utilities/status.ts` for UI and tests.
+
+**Automatic dispatch** (`public.auto_dispatch_sos()`, server only, on by
+default, switched by operators on the dashboard: `app_settings.auto_dispatch`):
+- each open SOS, most urgent first, gets the nearest available team (live
+  position from the last 30 min, else its base);
+- a mission not accepted in 5 minutes goes to the next team; with no other team
+  free, the first one keeps it. A team that missed an SOS is not asked again for
+  that SOS for 30 minutes;
+- only teams with a linked rescue account and within 100 km; only SOS from the
+  last 24 h. Everything else stays in the queue and the dashboard tells the
+  operator it needs them;
+- never replaces a team an operator chose, and never touches demo SOS.
+
+It runs after a new SOS and whenever a team becomes free. The clock for
+unanswered missions is the requests that phones (SOS updates, missions) and open
+dashboards repeat anyway; a scheduler can also call `/api/dispatch/run` with
+`CRON_SECRET`.
 
 ### Folder structure
 
@@ -563,7 +581,7 @@ with NDRRMA BIPAD portal · volunteer management · shelter supply logistics.
 - Vitest unit tests (`tests/`, 132): risk engine, SOS priority, routing, state
   machines, role helpers, validation, upload magic bytes, SMS parser, metrics,
   OTP error mapping.
-- pgTAP database tests (`supabase/tests/database/`, 50): RLS isolation,
+- pgTAP database tests (`supabase/tests/database/`, 85): RLS isolation,
   anonymous-session limits, role escalation guard, workflow authorization and
   transitions, team double-booking, dispatch conflicts, no self-confirmation,
   visibility broadcast triggers.

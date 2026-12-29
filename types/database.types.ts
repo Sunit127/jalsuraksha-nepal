@@ -358,6 +358,12 @@ isOneToOne: true
 "_set_sos_status":
 { Args: { "p_actor_role": string,"p_note": string,"p_sos": Database["public"]['Tables']["sos_requests"]['Row'],"p_to": Database["public"]['Enums']["sos_status"] }; Returns: undefined
                            },
+"auto_dispatch_sos":
+{ Args: never; Returns: {
+              "reassigned": boolean,
+              "sos_id": string
+            }[]
+                           },
 "open_sos_for_rescue":
 { Args: never; Returns: {
               "assigned_team_id": string | null,

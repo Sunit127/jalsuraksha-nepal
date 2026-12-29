@@ -2,7 +2,7 @@
 -- Run with: npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(66);
+select plan(85);
 
 -- ---------------------------------------------------------------------------
 -- Fixtures: one user per role (profiles are created by the auth trigger)
@@ -241,6 +241,74 @@ select is((select count(*) from public.open_sos_for_rescue())::int, 0, 'a rescue
 select pg_temp.act_as('33333333-3333-4333-8333-333333333333');
 select ok((select count(*) from public.open_sos_for_rescue()) > 0, 'staff can use the rescue list');
 reset role;
+
+-- Automatic dispatch
+select set_config('request.jwt.claims', '', true);
+delete from public.rescue_assignments;
+delete from public.sos_requests;
+update public.rescue_teams set status = 'offline';
+insert into public.rescue_teams (id, call_sign, name, latitude, longitude, status) values
+  ('aaaaaaaa-0000-4000-8000-000000000011', 'A-NEAR', 'Near', 27.70, 84.40, 'available'),
+  ('aaaaaaaa-0000-4000-8000-000000000012', 'A-FAR', 'Far', 27.90, 84.60, 'available'),
+  ('aaaaaaaa-0000-4000-8000-000000000013', 'A-NOCREW', 'Nobody signed up', 27.70, 84.40, 'available');
+update public.profiles set role = 'rescue', rescue_team_id = 'aaaaaaaa-0000-4000-8000-000000000011' where id = '44444444-4444-4444-8444-444444444444';
+update public.profiles set role = 'rescue', rescue_team_id = 'aaaaaaaa-0000-4000-8000-000000000012' where id = '55555555-5555-4555-8555-555555555555';
+insert into public.sos_requests (id, reference_code, phone, latitude, longitude, situation, priority_level, is_demo, created_at) values
+  ('dddddddd-0000-4000-8000-000000000001', 'SOS-NEP-9101', '+9779800000101', 27.70, 84.40, 'other', 'low', false, now() - interval '20 minutes'),
+  ('dddddddd-0000-4000-8000-000000000002', 'SOS-NEP-9102', '+9779800000102', 27.70, 84.40, 'trapped', 'critical', false, now()),
+  ('dddddddd-0000-4000-8000-000000000003', 'SOS-NEP-9103', '+9779800000103', 27.70, 84.40, 'trapped', 'critical', true, now() - interval '1 hour'),
+  ('dddddddd-0000-4000-8000-000000000004', 'SOS-NEP-9104', '+9779800000104', 27.70, 84.40, 'trapped', 'critical', false, now() - interval '2 days');
+
+set local role authenticated;
+select pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+select throws_ok($$ select * from public.auto_dispatch_sos() $$, '42501', null, 'only the server can run automatic dispatch');
+select pg_temp.act_as('11111111-1111-4111-8111-111111111111');
+update public.app_settings set value = 'false' where key = 'auto_dispatch';
+select is((select value from public.app_settings where key = 'auto_dispatch'), 'true'::jsonb, 'a citizen cannot switch automatic dispatch off');
+select pg_temp.act_as('33333333-3333-4333-8333-333333333333');
+update public.app_settings set value = 'false' where key = 'auto_dispatch';
+reset role;
+select set_config('request.jwt.claims', '', true);
+select is((select count(*) from public.auto_dispatch_sos())::int, 0, 'an operator can switch automatic dispatch off');
+update public.app_settings set value = 'true' where key = 'auto_dispatch';
+
+select is((select count(*) from public.auto_dispatch_sos())::int, 2, 'automatic dispatch sends a team to both new SOS');
+select is((select assigned_team_id from public.sos_requests where reference_code = 'SOS-NEP-9102'), 'aaaaaaaa-0000-4000-8000-000000000011'::uuid,
+  'the most urgent SOS gets the nearest team');
+select is((select assigned_team_id from public.sos_requests where reference_code = 'SOS-NEP-9101'), 'aaaaaaaa-0000-4000-8000-000000000012'::uuid,
+  'the next SOS gets the next team');
+select is((select status::text from public.rescue_teams where call_sign = 'A-NOCREW'), 'available', 'a team with no rescue account is never sent');
+select is((select status::text from public.sos_requests where reference_code = 'SOS-NEP-9103'), 'received', 'demo SOS are left alone');
+select is((select status::text from public.sos_requests where reference_code = 'SOS-NEP-9104'), 'received', 'an SOS older than a day waits for an operator');
+select is((select actor_role from public.incident_status_history h join public.sos_requests s on s.id = h.sos_id
+  where s.reference_code = 'SOS-NEP-9102' and h.to_status = 'assigned'), 'system', 'the log says the system assigned the team');
+select is((select count(*) from public.auto_dispatch_sos())::int, 0, 'running it again changes nothing');
+
+update public.rescue_assignments set assigned_at = now() - interval '6 minutes'
+  where sos_id = 'dddddddd-0000-4000-8000-000000000002';
+select is((select count(*) from public.auto_dispatch_sos())::int, 0, 'a late team keeps the mission while no other team is free');
+update public.sos_requests set status = 'resolved' where reference_code = 'SOS-NEP-9101';
+update public.rescue_assignments set status = 'completed', completed_at = now() where sos_id = 'dddddddd-0000-4000-8000-000000000001';
+update public.rescue_teams set status = 'available' where call_sign = 'A-FAR';
+select ok((select reassigned from public.auto_dispatch_sos()), 'an unanswered mission is passed on');
+select is((select assigned_team_id from public.sos_requests where reference_code = 'SOS-NEP-9102'), 'aaaaaaaa-0000-4000-8000-000000000012'::uuid,
+  'to the next team');
+select is((select status::text from public.rescue_teams where call_sign = 'A-NEAR'), 'available', 'the late team is free again');
+update public.rescue_assignments set assigned_at = now() - interval '6 minutes', status = 'accepted', accepted_at = now()
+  where sos_id = 'dddddddd-0000-4000-8000-000000000002' and status = 'assigned';
+update public.sos_requests set status = 'accepted' where reference_code = 'SOS-NEP-9102';
+select is((select count(*) from public.auto_dispatch_sos())::int, 0, 'an accepted mission is never passed on');
+
+insert into public.sos_requests (id, reference_code, phone, latitude, longitude, situation, status, assigned_team_id) values
+  ('dddddddd-0000-4000-8000-000000000005', 'SOS-NEP-9105', '+9779800000105', 27.70, 84.40, 'other', 'assigned', 'aaaaaaaa-0000-4000-8000-000000000013');
+insert into public.rescue_assignments (sos_id, rescue_team_id, assigned_by, assigned_at) values
+  ('dddddddd-0000-4000-8000-000000000005', 'aaaaaaaa-0000-4000-8000-000000000013', '33333333-3333-4333-8333-333333333333', now() - interval '1 hour');
+select is((select count(*) from public.auto_dispatch_sos())::int, 0, 'a team an operator chose is never replaced');
+insert into public.sos_requests (id, reference_code, phone, latitude, longitude, situation) values
+  ('dddddddd-0000-4000-8000-000000000006', 'SOS-NEP-9106', '+9779800000106', 29.50, 80.50, 'other');
+select is((select count(*) from public.auto_dispatch_sos())::int, 0, 'no team is sent further than 100 km');
+update public.sos_requests set latitude = 27.70, longitude = 84.40 where reference_code = 'SOS-NEP-9106';
+select is((select count(*) from public.auto_dispatch_sos())::int, 1, 'a waiting SOS gets a team when one is in reach');
 
 select * from finish();
 rollback;
